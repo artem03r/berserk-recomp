@@ -67,13 +67,15 @@ There are **zero** `1/640`, `1/480`, `1/320`, `1/240`, `4/3`, or `16/9` float li
 | `_nj_screen_.ay` (Vert.) | `0x8C13F1C8` | Separate float! Set to `0.9f` (`0x8C03CF54` / `0x8C03A1FC`) or `1.0f` (`0x8C03A0FC`). Leave unchanged for Hor+. |
 | `_nj_screen_.dist` | `0x8C13F190` | Written by `njSetPerspective` (`0x8C0B6778`, called at `0x8C01E70C` with `ang = 60`). |
 | `njSetAspect` Call Site #1 | `0x8C03A0CE` (`0x8C03A09C`) | Display mode init (`(1,1)`, `(2,1)`, `(1,0.9)`) |
-| `njSetAspect` Call Site #2 | `0x8C03CE80` (`0x8C03CE5C`) | Render init (`(1.0f, 0.9f)`) |
+| `njSetAspect` Call Site #2 | `0x8C03CE80` (`0x8C03CE5C`) | Render init (`(1.0f, 0.9f)`). Never called per frame; `_nj_screen_.ax/.ay/.dist` have `0` direct game-code refs (SDK-only: `39`/`39`/`41`). |
 
 ### Do-Not-Patch Float Constants
 
 | Address / Range | Value | Why Not to Patch |
 |---|---|---|
-| `0x8C014D1C` / `0x8C014D20` | `320.0f` / `240.0f` | Bounding-sphere frustum cull (`560.0f` at `0x8C014D18`). Separate future Hor+ cull-expansion candidate only, not projection aspect. |
+| `0x8C014D1C` (`0x8C014D20` / `0x8C014D18`) | `320.0f` (`240.0f` / `560.0f`) | 3D bounding-sphere frustum cull (`0x8C014C76..0x8C014CA8`). Not projection aspect; optional separate Hor+ cull expansion: `*(float*)0x8C014D1C = 320.0f * (aspect / (4.0f/3.0f))` (`426.67f` at 16:9). Leave `240.0f` and `560.0f` unchanged. |
+| `0x8C06559C` | `320.0f` | 3D billboard/particle projection center (`x*560/z + 320.0f` at `0x8C06539E`). Widening shifts billboards right. |
+| `0x8C02572C`, `0x8C03771A`, `0x8C0380E0`, `0x8C038BAA` | `560.0f` | Billboard perspective scale & literal 3D point array coordinates (`0x8C01E80C`). |
 | `0x8C0AC5F0..0x8C0AC604` | `640/320/240/480` | `njInitSystem` internal resolution setup. |
 | `0x8C0AC95C..0x8C0AC974` | `640/320/240/480` | `njInitSystem` internal resolution setup (twin). |
 | `0x8C036EF4/F8`, `0x8C0370B8/BC`, `0x8C03EF24/28`, `0x8C074EC8/CC`, `0x8C07598C/90`, `0x8C07D478/7C`, `0x8C0BFE40/44` | `640/480/320/240` | UI, layout, scissor, and sprite coordinates. |
@@ -91,16 +93,30 @@ There are **zero** `1/640`, `1/480`, `1/320`, `1/240`, `4/3`, or `16/9` float li
 | Built-in Analog->D-Pad Flag | `*(u32*)(*0x8C11E898 + 0xD4)` | Init to **`1`** (`0x8C04CF18`, `0x8C03CDCA`). Threshold `±64` on `x1/y1` -> ORs `0x10/0x20/0x40/0x80` into `on`/`press`. |
 | Rumble Helper | `0x8C04D24C` | Calls `pdVibMxStart` (`0x8C0AC22A`). |
 | Soft-Reset Check | `0x8C03B910` / `0x8C03D274` | `START (0x08) + A (0x04) + B (0x02) + X (0x400) + Y (0x200)` |
-| Analog/Trigger Readers | `0x8C020AB4`, `0x8C02B500..0x8C02F6DA`, `0x8C05E53E`, `0x8C074B98`, `0x8C07569A` | Triggers read as virtual digital bits `0x10000` (R) / `0x20000` (L). `0x8C02E440` uses remappable player offsets `+0x114/+0x118/+0x11C`; exact action labels deferred to Phase 04 runtime check. |
+| Analog/Trigger Readers | `0x8C020AB4`, `0x8C02B500..0x8C02F6DA`, `0x8C05E53E`, `0x8C074B98`, `0x8C07569A` | Triggers read as virtual digital bits `0x10000` (R) / `0x20000` (L) (also analog at `0x8C020AF6`/`0x8C020B26`). |
+| Default 6-Slot Button Table | `0x8C11E9D8..0x8C11E9EC` (`player+0x114..+0x128`) | Init `0x8C03C014..3C`, copied `0x8C02C746..6C`, saved to VMU `+0x774`: `[0]=0x0400 (X)`, `[1]=0x0004 (A)`, `[2]=0x0200 (Y, hold toggle/guard stance)`, `[3]=0x0002 (B)`, `[4]=0x20000 (L)`, `[5]=0x10000 (R)`. Exact English labels deferred to Stage 2B live test. |
 
-### Camera Struct & Status
+### Camera Struct & Update Hooks (`cam_mgr = *(u32*)0x8C11E89C`, `0x180BC` B)
 
-| Symbol / Struct | Address | Notes |
+| Symbol / Offset | Address / Offset | Notes |
 |---|---|---|
-| `njSetCamera` | `0x8C0B67A0` | Called at `0x8C03260E`; binds `app_ctx + 0x04` to `*(0x8C1A8EA0)` |
-| Active Camera Pointer | `*(NJS_CAMERA **)0x8C1A8EA0` | `cam = app_ctx + 0x04`: `+0x40 px`, `+0x44 py`, `+0x48 pz`, `+0x4C vx`, `+0x50 vy`, `+0x54 vz`, `+0x58 roll` |
-| View Matrix Rebuild | `0x8C0AF668` | Called at `0x8C03308E`, `0x8C03323A`, `0x8C033300`; applies `(-1, -1, 1)` flip and calls `0x8C0B0024` |
-| Yaw / Pitch / Distance / Wall-Clamp | TBD (Phase 04) | Not isolated statically; verify `target_pos` carry-over risk dynamically during Phase 04. |
+| `cam_mgr` Init | `0x8C01E6B8` | Allocates `0x000180BC` B; calls `njSetPerspective(60)` (`0x8C01E70C`) |
+| `njSetCamera` / `NJS_CAMERA` | `0x8C0B67A0` / `*(0x8C1A8EA0)` | Binds `app_ctx + 0x04`: `+0x40..48` pos, `+0x4C..54` vec, `+0x58` roll |
+| Collision / Look-at Ptr | `+0x10` / `+0x18` | Stage collision mesh ptr / active `vec3*` look-at |
+| Shake Fields | `+0x2E..+0x3C` | `+0x2E` phase deg, `+0x30` amp, `+0x34` frames, `+0x36` step, `+0x3C` Y offset |
+| Mode / Timer / Node | `+0x18048` / `+0x1804C` / `+0x18054` / `+0x1805C` | Mode flags (`112` refs), transition timer, sub-mode, collision/node idx |
+| `cam_pos` (XYZ) | `+0x18060..+0x18068` | **Persistent across frames** (smoothed in `0x8C01E9A0`: XZ deadzone `10.0` `/4`, Y deadzone `25.0` `/8`) |
+| Target Offset / Clamp | `+0x1806C..+0x18074` / `+0x18078..+0x18098` | Target offset added to player pos; dynamic clamp (`+0x78..80`, min `+0x84..8C`, max `+0x90..98`) |
+| Cutscene / Fixed Override | `+0x1809C..+0x180A4` | When non-zero, `0x8C01F464` skips follow/collision and uses `target + override` |
+| `cam_yaw` / `cam_pitch` | `+0x180A8` / `+0x180AC` | `s32` Ninja angles (`0x10000` = 360°); `cam_yaw` read by player movement for camera-relative stick input |
+| `target_pos` (XYZ) | `+0x180B0..+0x180B8` | **Persistent across frames**; snapshot + restore required for orbit/pitch/zoom hooks |
+| Primary Update (`#1`) | `0x8C01F464` | Called at `0x8C0347DE` (`*0x8C11E75C != 0`); runs `0x8C01E9A0` + `0x8C01F072` + `0x8C0B4314` |
+| Alternate Update (`#2`) | `0x8C020770` | Called at `0x8C034762` (`*0x8C11E75C == 0`) |
+| Yaw-Smooth Mode | `0x8C01ED20` | Calls `0x8C01E9A0`, lerps `cam_yaw` by `(delta >> 2)` |
+| Post-Update Commit (`#3`) | `0x8C020F68` | Unconditional at `0x8C0347E4` (`app_ctx+0xCD0 == 0`): shake Y + bounds clamp |
+| View Matrix Rebuild | `0x8C0AF668` | Applies `(-1, -1, 1)` flip and multiplies `*(0x8C1A8EA0)` via `0x8C0B0024` -> `0x8C1A8EC0` |
+
+Note: Verify `*0x8C11E75C` during Stage 1 combat and whether `0x8C020FDE..46` clamp affects wide zoom in Stage 2B.
 
 ### State Guards
 
@@ -114,4 +130,4 @@ There are **zero** `1/640`, `1/480`, `1/320`, `1/240`, `4/3`, or `16/9` float li
 | Input Lock / Override | `*(u32*)0x8C11E778`, `*(u32*)0x8C12EFF4` | Non-zero swaps pad ptr to blank `input_mgr + 0x80` (`0x8C02E426`) |
 | SFD / FMV Refs | `0x8C03E7E4`, `0x8C03E8A0`, `0x8C03E8F2`, `0x8C03E9CE` | `EIDOS.SFD`, `ASCII.SFD`, `YUKES.SFD`, `BERSERK2.SFD` (`0x8C0679D4..0x8C067BA8`) |
 
-See [docs/findings/phase-00.md](findings/phase-00.md) for the full disc audit, SDK banner list, and disassembly notes.
+See [docs/findings/phase-00.md](findings/phase-00.md) for the full disc audit, SDK banner list, and Phase 00 disassembly notes, and [docs/findings/phase-04-camera.md](findings/phase-04-camera.md) for the full camera, button table, and widescreen frustum-cull RE.

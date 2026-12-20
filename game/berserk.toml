@@ -44,3 +44,12 @@ extra = [
   0x0C1132B4,  # hot: ~370k calls through 0x8C1132B4 in a boot to title
   0x0C1132FE, 0x0C113390, 0x0C11339A, 0x0C1133D6, 0x0C11344E, 0x0C1134E2, 0x0C1134F2,
 ]
+
+# Phase 04 widescreen, modern camera, and view-matrix hooks (docs/findings/phase-04-camera.md)
+[hooks]
+"0x8C0B6760" = "nj_set_aspect@exit"
+"0x8C01F464" = "cam_update_primary"
+"0x8C020770" = "cam_update_alt"
+"0x8C020F68" = "cam_post_clamp"
+"0x8C0B4314" = "nj_cam_lookat@entry"
+"0x8C0AF668" = "cam_view_commit"

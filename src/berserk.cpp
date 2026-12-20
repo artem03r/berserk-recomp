@@ -1,12 +1,422 @@
-// Sword of the Berserk: Guts' Rage (USA, T-36805N V1.000): initial port registration
-// and minimal stubs for dreamcomp.
+// Sword of the Berserk: Guts' Rage (USA, T-36805N V1.000): port registration,
+// guarded Hor+ widescreen + frustum cull expansion, 4:3-safe HUD rule, modern camera
+// (Right-Stick / Mouse yaw & pitch + live Invert Y + zoom presets), and WASD+Mouse preset.
+// Verified addresses and RE notes: docs/GAME-INTERNALS.md, docs/findings/phase-04-camera.md.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+#include "dream/render/input.h"
+#include "dream/runtime/host_ext.h"
+#include "dream/runtime/system.h"
+#include "dreamcomp/hook.h"
 #include "dreamcomp/port.h"
+#include "dreamcomp/settings.h"
 
 namespace {
 
-void on_port_start(dream::System& /*sys*/, dreamcomp::Settings& /*settings*/) {}
+// --- Widescreen & frustum cull constants (1ST_READ.BIN, docs/findings/phase-04-camera.md) ---
+// _nj_screen_.ax (0x8C13F1C4) is set by njSetAspect (0x8C0B6760) to 1.0f (or 2.0f in low-res)
+// at init/mode reset only. _nj_screen_.ay (0x8C13F1C8) stays untouched for clean Hor+ scaling.
+constexpr std::uint32_t kNjScreenAxAddr = 0x8C13F1C4u;
+constexpr std::uint32_t kFrustumHalfWAddr = 0x8C014D1Cu;  // 320.0f in 3D sphere horizontal cull
+constexpr float kAspect4x3 = 4.0f / 3.0f;
+constexpr float kMaxAspect = 32.0f / 9.0f;
+constexpr float kFrustumHalfW4x3 = 320.0f;
+constexpr std::uint32_t kBits1f = 0x3F800000u;    // 1.0f
+constexpr std::uint32_t kBits2f = 0x40000000u;    // 2.0f
+constexpr std::uint32_t kBits320f = 0x43A00000u;  // 320.0f
 
-void on_port_vblank(dream::System& /*sys*/, dreamcomp::Settings& /*settings*/) {}
+// --- Game state & camera globals (1ST_READ.BIN) ---
+constexpr std::uint32_t kAppCtxPtrAddr = 0x8C11E8A0u;
+constexpr std::uint32_t kCamMgrPtrAddr = 0x8C11E89Cu;
+constexpr std::uint32_t kCamPathFlagAddr = 0x8C11E75Cu;   // 0=alt (0x8C020770), !=0=primary
+constexpr std::uint32_t kPauseFlagAddr = 0x8C11EA90u;
+constexpr std::uint32_t kSubPauseFlagAddr = 0x8C11E774u;
+constexpr std::uint32_t kInputLock1Addr = 0x8C11E778u;
+constexpr std::uint32_t kInputLock2Addr = 0x8C12EFF4u;
+
+// app_ctx offsets
+constexpr std::uint32_t kAppModeOff = 0x0CF4u;       // s16: 0 = gameplay
+constexpr std::uint32_t kAppLiveGateOff = 0x0CC4u;   // u32: 2 = live gameplay
+constexpr std::uint32_t kAppSubGateOff = 0x0CE8u;    // u32: 0 = active
+
+// cam_mgr offsets (base = *(u32*)0x8C11E89C, size 0x180BC)
+constexpr std::uint32_t kCamMgrNjsCamOff = 0x0018u;    // NJS_CAMERA* (px,py,pz, vx,vy,vz, ...)
+constexpr std::uint32_t kCamMgrOverrideOff = 0x1809Cu; // float[3] non-zero in cutscene/fixed cam
+constexpr std::uint32_t kCamMgrYawOff = 0x180A8u;      // s32 Ninja angle (65536 = 360 deg)
+
+constexpr float kTwoPi = 6.28318530717958647692f;
+constexpr float kRadToBams = 65536.0f / kTwoPi;
+
+// Persistent widescreen tracking so dynamic resizes and 4:3 toggles stay clean.
+float g_target_aspect = kAspect4x3;
+bool g_ax_wrote = false;
+std::uint32_t g_ax_base_bits = kBits1f;
+std::uint32_t g_ax_last_written_bits = 0u;
+bool g_cull_wrote = false;
+std::uint32_t g_cull_last_written_bits = 0u;
+
+struct CameraState {
+    bool enabled = true;
+    bool vertical_camera = false;
+    bool invert_y = false;
+    float zoom_scale = 1.0f;
+    bool synced_mouse_to_stick = false;
+    bool last_mouse_to_stick = true;
+
+    std::uint32_t vblank_counter = 0u;
+    std::uint32_t active_ttl = 0u;
+    bool in_gameplay_tick = false;
+    std::uint32_t last_cam_path = 0u;  // 1=primary (0x8C01F464), 2=alt (0x8C020770)
+    std::uint32_t last_cam_vb = 0u;
+    std::uint32_t lookat_hits = 0u;
+    std::uint32_t clamp_hits = 0u;
+
+    // Accumulated user orbit offsets (reset when leaving gameplay).
+    float yaw_offset_rad = 0.0f;
+    float pitch_offset_rad = 0.0f;
+
+    // Non-compounding snapshot/restore state for cam_mgr->cam_yaw (player-relative movement)
+    // and NJS_CAMERA eye position (fn_0c0b4314).
+    bool yaw_dirty = false;
+    std::uint32_t yaw_cam_mgr = 0u;
+    std::uint32_t saved_stock_yaw = 0u;
+
+    bool eye_dirty = false;
+    std::uint32_t eye_frame = 0u;
+    std::uint32_t eye_cam_ptr = 0u;
+    float saved_eye[3] = {0.0f, 0.0f, 0.0f};
+
+    // Optional debug/automation env knobs (off by default).
+    bool debug_log = false;
+    bool test_overrides_loaded = false;
+    float test_yaw_deg = 0.0f;
+    float test_pitch_deg = 0.0f;
+    float test_zoom = 0.0f;
+};
+
+CameraState g_cam;
+
+std::uint32_t float_bits(float v) noexcept {
+    std::uint32_t u = 0u;
+    std::memcpy(&u, &v, sizeof(u));
+    return u;
+}
+
+float bits_float(std::uint32_t u) noexcept {
+    float f = 0.0f;
+    std::memcpy(&f, &u, sizeof(f));
+    return f;
+}
+
+bool is_valid_ram_ptr(std::uint32_t addr) noexcept {
+    const std::uint32_t masked = addr & 0x1FFFFFFFu;
+    return masked >= 0x0C000000u && masked <= 0x0CFFFF00u;
+}
+
+float parse_camera_zoom(const std::string& preset) noexcept {
+    if (preset == "close")
+        return 0.72f;
+    if (preset == "far")
+        return 1.32f;
+    if (preset == "wide")
+        return 1.65f;
+    return 1.00f;
+}
+
+void sync_mouse_to_stick(bool independent_active) noexcept {
+    auto& hc = dream::host::host_controls();
+    if (!hc.set_mouse_to_stick)
+        return;
+    const bool want_stick = !independent_active;
+    if (!g_cam.synced_mouse_to_stick || g_cam.last_mouse_to_stick != want_stick) {
+        hc.set_mouse_to_stick(want_stick);
+        g_cam.synced_mouse_to_stick = true;
+        g_cam.last_mouse_to_stick = want_stick;
+    }
+}
+
+void load_env_knobs() noexcept {
+    if (g_cam.test_overrides_loaded)
+        return;
+    g_cam.test_overrides_loaded = true;
+    const char* dbg = std::getenv("BERSERK_DEBUG_CAM");
+    g_cam.debug_log = dbg != nullptr && dbg[0] != '\0' && dbg[0] != '0';
+    if (const char* ty = std::getenv("BERSERK_TEST_YAW_DEG"))
+        g_cam.test_yaw_deg = static_cast<float>(std::atof(ty));
+    if (const char* tp = std::getenv("BERSERK_TEST_PITCH_DEG"))
+        g_cam.test_pitch_deg = static_cast<float>(std::atof(tp));
+    if (const char* tz = std::getenv("BERSERK_TEST_ZOOM"))
+        g_cam.test_zoom = static_cast<float>(std::atof(tz));
+}
+
+bool is_gameplay_active(dream::Memory& m) noexcept {
+    const std::uint32_t app = m.read32(kAppCtxPtrAddr);
+    const std::uint32_t mgr = m.read32(kCamMgrPtrAddr);
+    if (!is_valid_ram_ptr(app) || !is_valid_ram_ptr(mgr))
+        return false;
+    const std::int16_t mode = static_cast<std::int16_t>(m.read16(app + kAppModeOff));
+    if (mode != 0)
+        return false;
+    if (m.read32(app + kAppLiveGateOff) != 2u || m.read32(app + kAppSubGateOff) != 0u)
+        return false;
+    if (m.read32(kPauseFlagAddr) != 0u || m.read32(kSubPauseFlagAddr) != 0u)
+        return false;
+    if (m.read32(kInputLock1Addr) != 0u || m.read32(kInputLock2Addr) != 0u)
+        return false;
+    const float ox = dreamcomp::read_f32(m, mgr + kCamMgrOverrideOff + 0x00u);
+    const float oy = dreamcomp::read_f32(m, mgr + kCamMgrOverrideOff + 0x04u);
+    const float oz = dreamcomp::read_f32(m, mgr + kCamMgrOverrideOff + 0x08u);
+    if (ox != 0.0f || oy != 0.0f || oz != 0.0f)
+        return false;
+    return true;
+}
+
+void restore_stock_yaw(dream::Memory& m) noexcept {
+    if (!g_cam.yaw_dirty)
+        return;
+    if (is_valid_ram_ptr(g_cam.yaw_cam_mgr))
+        m.write32(g_cam.yaw_cam_mgr + kCamMgrYawOff, g_cam.saved_stock_yaw);
+    g_cam.yaw_dirty = false;
+    g_cam.yaw_cam_mgr = 0u;
+}
+
+void restore_stock_eye(dream::Memory& m) noexcept {
+    if (!g_cam.eye_dirty)
+        return;
+    if (is_valid_ram_ptr(g_cam.eye_cam_ptr)) {
+        dreamcomp::write_f32(m, g_cam.eye_cam_ptr + 0x00u, g_cam.saved_eye[0]);
+        dreamcomp::write_f32(m, g_cam.eye_cam_ptr + 0x04u, g_cam.saved_eye[1]);
+        dreamcomp::write_f32(m, g_cam.eye_cam_ptr + 0x08u, g_cam.saved_eye[2]);
+    }
+    g_cam.eye_dirty = false;
+}
+
+void apply_ax_and_cull(dream::Memory& m, float aspect) noexcept {
+    const float clamped = std::clamp(aspect, kAspect4x3, kMaxAspect);
+    g_target_aspect = clamped;
+
+    // 1. Guarded Hor+ scaling on _nj_screen_.ax (0x8C13F1C4).
+    //    3-way guard accepts stock 1.0f, low-res 2.0f, or our own previous write.
+    const std::uint32_t cur_ax = m.read32(kNjScreenAxAddr);
+    if (cur_ax == kBits1f || cur_ax == kBits2f || (g_ax_wrote && cur_ax == g_ax_last_written_bits)) {
+        if (cur_ax == kBits1f || cur_ax == kBits2f)
+            g_ax_base_bits = cur_ax;
+        const float base_ax = bits_float(g_ax_base_bits);
+        const float want_ax = base_ax * (kAspect4x3 / clamped);
+        const std::uint32_t want_bits = float_bits(want_ax);
+        if (cur_ax != want_bits)
+            m.write32(kNjScreenAxAddr, want_bits);
+        g_ax_wrote = true;
+        g_ax_last_written_bits = want_bits;
+    }
+
+    // 2. Guarded horizontal frustum cull expansion at 0x8C014D1C (320.0f at 4:3).
+    //    Restores exactly 320.0f when aspect == 4:3; leaves 0x8C014D20 (240.0f) and
+    //    0x8C014D18 (560.0f) untouched.
+    const std::uint32_t cur_cull = m.read32(kFrustumHalfWAddr);
+    if (cur_cull == kBits320f || (g_cull_wrote && cur_cull == g_cull_last_written_bits)) {
+        const float want_cull = (clamped > kAspect4x3 + 0.001f)
+                                    ? (kFrustumHalfW4x3 * (clamped / kAspect4x3))
+                                    : kFrustumHalfW4x3;
+        const std::uint32_t want_cull_bits = float_bits(want_cull);
+        if (cur_cull != want_cull_bits)
+            m.write32(kFrustumHalfWAddr, want_cull_bits);
+        g_cull_wrote = true;
+        g_cull_last_written_bits = want_cull_bits;
+    }
+}
+
+void apply_widescreen(dream::System& sys, float aspect) {
+    apply_ax_and_cull(sys.memory, aspect);
+}
+
+void consume_aim_for_tick(bool was_active) noexcept {
+    auto& hc = dream::host::host_controls();
+    if (!hc.consume_aim)
+        return;
+    const dream::host::AimInput aim = hc.consume_aim();
+    if (!was_active)
+        return;
+
+    const float sens_norm =
+        static_cast<float>(std::clamp(aim.mouse_sensitivity, 1, 100)) / 100.0f;
+    float yaw_delta = 0.0f;
+    float pitch_delta = 0.0f;
+
+    if (aim.mouse_aim_active) {
+        if (aim.mouse_dx != 0.0f)
+            yaw_delta -= aim.mouse_dx * (0.0012f + sens_norm * 0.0068f);
+        if (aim.mouse_dy != 0.0f)
+            pitch_delta += aim.mouse_dy * (0.0010f + sens_norm * 0.0055f);
+    }
+    if (aim.rstick_x != 0.0f) {
+        const float rx = std::clamp(aim.rstick_x, -1.0f, 1.0f);
+        yaw_delta -= rx * (0.4f + 0.6f * std::fabs(rx)) * 0.055f;
+    }
+    if (aim.rstick_y != 0.0f) {
+        const float ry = std::clamp(aim.rstick_y, -1.0f, 1.0f);
+        pitch_delta += ry * (0.4f + 0.6f * std::fabs(ry)) * 0.045f;
+    }
+
+    if (yaw_delta != 0.0f) {
+        g_cam.yaw_offset_rad += yaw_delta;
+        while (g_cam.yaw_offset_rad > kTwoPi * 0.5f)
+            g_cam.yaw_offset_rad -= kTwoPi;
+        while (g_cam.yaw_offset_rad < -kTwoPi * 0.5f)
+            g_cam.yaw_offset_rad += kTwoPi;
+    }
+
+    if (!g_cam.vertical_camera) {
+        g_cam.pitch_offset_rad = 0.0f;
+    } else if (pitch_delta != 0.0f) {
+        if (g_cam.invert_y)
+            pitch_delta = -pitch_delta;
+        g_cam.pitch_offset_rad = std::clamp(g_cam.pitch_offset_rad + pitch_delta, -0.35f, 1.00f);
+    }
+}
+
+void begin_cam_tick(dream::Memory& m, std::uint32_t path_id) noexcept {
+    restore_stock_yaw(m);
+    restore_stock_eye(m);
+    g_cam.last_cam_path = path_id;
+    g_cam.last_cam_vb = g_cam.vblank_counter;
+    g_cam.in_gameplay_tick = g_cam.enabled && is_gameplay_active(m);
+    if (g_cam.in_gameplay_tick) {
+        const bool was_active = g_cam.active_ttl > 0u;
+        g_cam.active_ttl = 4u;
+        sync_mouse_to_stick(true);
+        consume_aim_for_tick(was_active);
+    }
+}
+
+void end_cam_tick(dream::Memory& m) noexcept {
+    if (!g_cam.in_gameplay_tick)
+        return;
+    const std::uint32_t mgr = m.read32(kCamMgrPtrAddr);
+    if (!is_valid_ram_ptr(mgr))
+        return;
+
+    const float eff_yaw =
+        g_cam.yaw_offset_rad + (g_cam.test_yaw_deg * (kTwoPi / 360.0f));
+    if (std::fabs(eff_yaw) > 1e-5f) {
+        const std::uint32_t stock_yaw = m.read32(mgr + kCamMgrYawOff);
+        g_cam.yaw_dirty = true;
+        g_cam.yaw_cam_mgr = mgr;
+        g_cam.saved_stock_yaw = stock_yaw;
+        const std::int32_t delta_bams = static_cast<std::int32_t>(std::lround(eff_yaw * kRadToBams));
+        const std::uint32_t new_yaw =
+            static_cast<std::uint32_t>(static_cast<std::int32_t>(stock_yaw) + delta_bams) & 0xFFFFu;
+        m.write32(mgr + kCamMgrYawOff, new_yaw);
+    }
+}
+
+void on_port_start(dream::System&, dreamcomp::Settings& settings) {
+    g_cam = CameraState{};
+    g_ax_wrote = false;
+    g_ax_base_bits = kBits1f;
+    g_ax_last_written_bits = 0u;
+    g_cull_wrote = false;
+    g_cull_last_written_bits = 0u;
+    load_env_knobs();
+    g_cam.enabled = settings.get_bool("twin_stick_camera", true);
+    g_cam.vertical_camera = settings.get_bool("vertical_camera", false);
+    g_cam.invert_y = settings.get_bool("invert_y", false);
+    g_cam.zoom_scale =
+        (g_cam.test_zoom > 0.1f) ? g_cam.test_zoom : parse_camera_zoom(settings.get("camera_zoom", "default"));
+    sync_mouse_to_stick(false);
+}
+
+void on_port_vblank(dream::System& sys, dreamcomp::Settings& settings) {
+    ++g_cam.vblank_counter;
+    g_cam.enabled = settings.get_bool("twin_stick_camera", true);
+    g_cam.vertical_camera = settings.get_bool("vertical_camera", false);
+    if (!g_cam.vertical_camera && g_cam.test_pitch_deg == 0.0f)
+        g_cam.pitch_offset_rad = 0.0f;
+    g_cam.invert_y = settings.get_bool("invert_y", false);
+    g_cam.zoom_scale =
+        (g_cam.test_zoom > 0.1f) ? g_cam.test_zoom : parse_camera_zoom(settings.get("camera_zoom", "default"));
+
+    if (g_cam.active_ttl > 0u) {
+        --g_cam.active_ttl;
+        if (g_cam.active_ttl == 0u) {
+            restore_stock_yaw(sys.memory);
+            restore_stock_eye(sys.memory);
+            g_cam.yaw_offset_rad = 0.0f;
+            g_cam.pitch_offset_rad = 0.0f;
+        }
+    }
+    sync_mouse_to_stick(g_cam.enabled && g_cam.active_ttl > 0u);
+
+    if (g_cam.debug_log && (g_cam.vblank_counter % 120u) == 0u) {
+        auto& m = sys.memory;
+        const std::uint32_t app = m.read32(kAppCtxPtrAddr);
+        const std::uint32_t mgr = m.read32(kCamMgrPtrAddr);
+        const std::uint32_t path_flag = m.read32(kCamPathFlagAddr);
+        const std::int32_t mode =
+            is_valid_ram_ptr(app) ? static_cast<std::int16_t>(m.read16(app + kAppModeOff)) : -1;
+        const std::uint32_t gate = is_valid_ram_ptr(app) ? m.read32(app + kAppLiveGateOff) : 0u;
+        const std::uint32_t sub = is_valid_ram_ptr(app) ? m.read32(app + kAppSubGateOff) : 0u;
+        const std::uint32_t pause = m.read32(kPauseFlagAddr);
+        const std::uint32_t spause = m.read32(kSubPauseFlagAddr);
+        const std::uint32_t lk1 = m.read32(kInputLock1Addr);
+        const std::uint32_t lk2 = m.read32(kInputLock2Addr);
+        const float ox = is_valid_ram_ptr(mgr) ? dreamcomp::read_f32(m, mgr + kCamMgrOverrideOff + 0x00u) : 0.0f;
+        const float oy = is_valid_ram_ptr(mgr) ? dreamcomp::read_f32(m, mgr + kCamMgrOverrideOff + 0x04u) : 0.0f;
+        const float oz = is_valid_ram_ptr(mgr) ? dreamcomp::read_f32(m, mgr + kCamMgrOverrideOff + 0x08u) : 0.0f;
+        const float ax = dreamcomp::read_f32(m, kNjScreenAxAddr);
+        const float cull = dreamcomp::read_f32(m, kFrustumHalfWAddr);
+        std::fprintf(stderr,
+                     "[berserk-dbg] vb=%u en=%u gp=%u mode=%d gate=%u/%u p=%u sp=%u lk=%u/%u "
+                     "ov=%.1f,%.1f,%.1f e75c=%u path=%u@%u act=%u ch=%u lh=%u "
+                     "ax=%.4f cull=%.2f\n",
+                     g_cam.vblank_counter, g_cam.enabled ? 1u : 0u,
+                     is_gameplay_active(m) ? 1u : 0u, mode, gate, sub, pause, spause, lk1, lk2,
+                     ox, oy, oz, path_flag, g_cam.last_cam_path, g_cam.last_cam_vb,
+                     g_cam.active_ttl > 0u ? 1u : 0u, g_cam.clamp_hits, g_cam.lookat_hits, ax,
+                     cull);
+    }
+}
+
+dream::render::DeviceBindings berserk_wasd_mouse_preset() {
+    using dream::render::BindSource;
+    using dream::render::Binding;
+    using dream::render::PadControl;
+
+    dream::render::DeviceBindings d;
+    auto key = [](const char* name) { return Binding{BindSource::Key, name, 1}; };
+    auto mouse = [](const char* name) { return Binding{BindSource::MouseButton, name, 1}; };
+
+    d[PadControl::StickUp] = key("W");
+    d.slot(PadControl::StickUp, 1) = key("Up");
+    d[PadControl::StickDown] = key("S");
+    d.slot(PadControl::StickDown, 1) = key("Down");
+    d[PadControl::StickLeft] = key("A");
+    d.slot(PadControl::StickLeft, 1) = key("Left");
+    d[PadControl::StickRight] = key("D");
+    d.slot(PadControl::StickRight, 1) = key("Right");
+
+    d[PadControl::Up] = key("Up");
+    d[PadControl::Down] = key("Down");
+    d[PadControl::Left] = key("Left");
+    d[PadControl::Right] = key("Right");
+
+    // Default 6-slot table (0x8C11E9D8..0x8C11E9EC): X/A attack pair, Y guard/lock toggle,
+    // B secondary, L/R triggers. Each mouse button maps to exactly one Dreamcast control.
+    d[PadControl::X] = mouse("left");
+    d[PadControl::A] = mouse("right");
+    d[PadControl::B] = key("Space");
+    d[PadControl::Y] = key("Left Shift");
+    d[PadControl::LeftTrigger] = key("Q");
+    d[PadControl::RightTrigger] = key("E");
+    d[PadControl::Start] = key("Return");
+    return d;
+}
 
 const dreamcomp::PortInfo kInfo = [] {
     dreamcomp::PortInfo p;
@@ -14,11 +424,32 @@ const dreamcomp::PortInfo kInfo = [] {
     p.title = "Sword of the Berserk: Guts' Rage";
     p.players = 1;
     p.show_mods = false;
+    p.independent_aim = true;
+    p.vertical_camera_option = true;
+    p.camera_zoom = true;
+    p.unlock_all_characters = false;
+    p.default_fps = "60";  // Locked native 30 FPS gameplay / 60 Hz FMV (no forced interpolation)
+    p.wasd_mouse_preset = &berserk_wasd_mouse_preset;
 
+    p.widescreen = &apply_widescreen;
     p.widescreen_anamorphic = true;
-    p.max_aspect = 32.0f / 9.0f;
+    p.max_aspect = kMaxAspect;
 
+    // Measured from Stage 2A TA dumps (combat_4134.000, pause_3134, combat_blood_6634):
+    // - 3D world + blood particles sit at 1/w <= 0.0005.
+    // - 2D HUD HP/Rage bar fills sit at z = 0.9091 (col_type = 0, single quad each).
+    // - 2D HUD frame & sub-weapon icons sit at z = 0.9174 (col_type = 2 intensity).
+    // - Pause dim quad sits at z = 0.9804 (width = 640, left full-width by full_width = 600).
+    // - Pause text sits at z = 0.9901 (col_type = 2); ammo digits sit at z = 1.0000.
+    // packed_polygons_only MUST be false so col_type == 2 HUD frame & pause text stay centred.
     p.hud.enabled = true;
+    p.hud.min_shared = 2;
+    p.hud.overlay_z = 0.5f;
+    p.hud.full_width = 600.0f;
+    p.hud.polygons = true;
+    p.hud.polygon_min_z = 0.5f;
+    p.hud.packed_polygons_only = false;
+    p.hud.backdrop_cover = 0.6f;
     p.hud.allow_edges = false;
 
     p.on_start = &on_port_start;
@@ -29,3 +460,130 @@ const dreamcomp::PortInfo kInfo = [] {
 dreamcomp::RegisterPort g_register(kInfo);
 
 }  // namespace
+
+DC_HOOK_EXIT(nj_set_aspect) {
+    apply_ax_and_cull(m, g_target_aspect);
+}
+
+DC_HOOK_ENTRY(cam_update_primary) {
+    begin_cam_tick(m, 1u);
+    return false;
+}
+
+DC_HOOK_EXIT(cam_update_primary) {
+    end_cam_tick(m);
+}
+
+DC_HOOK_ENTRY(cam_update_alt) {
+    begin_cam_tick(m, 2u);
+    return false;
+}
+
+DC_HOOK_EXIT(cam_update_alt) {
+    end_cam_tick(m);
+}
+
+DC_HOOK_ENTRY(cam_post_clamp) {
+    // 0x8C020F68 runs unconditionally after cam_update_primary/alt on every gameplay frame
+    // and may add shake Y to *(cam_mgr + 0x18)[1] before re-submitting via fn_0c0b4314.
+    // Drive aim consumption & stock-eye restore here so alternate camera paths (where
+    // cam_update_alt runs infrequently) still update mouse/rstick aim every frame.
+    ++g_cam.clamp_hits;
+    restore_stock_yaw(m);
+    restore_stock_eye(m);
+    g_cam.in_gameplay_tick = g_cam.enabled && is_gameplay_active(m);
+    if (g_cam.in_gameplay_tick) {
+        const bool was_active = g_cam.active_ttl > 0u;
+        g_cam.active_ttl = 4u;
+        sync_mouse_to_stick(true);
+        consume_aim_for_tick(was_active);
+    }
+    return false;
+}
+
+DC_HOOK_EXIT(cam_post_clamp) {
+    end_cam_tick(m);
+}
+
+DC_HOOK_ENTRY(nj_cam_lookat) {
+    // fn_0c0b4314(NJS_CAMERA* cam [r4], float tx [fr4], float ty [fr5], float tz [fr6])
+    if (!g_cam.enabled || !is_gameplay_active(m))
+        return false;
+
+    const std::uint32_t cam_ptr = c.r[4];
+    const std::uint32_t mgr = m.read32(kCamMgrPtrAddr);
+    if (!is_valid_ram_ptr(cam_ptr) || !is_valid_ram_ptr(mgr))
+        return false;
+    const std::uint32_t mgr_cam = m.read32(mgr + kCamMgrNjsCamOff);
+    if ((cam_ptr & 0x1FFFFFFFu) != (mgr_cam & 0x1FFFFFFFu))
+        return false;
+
+    const float eff_yaw = g_cam.yaw_offset_rad + (g_cam.test_yaw_deg * (kTwoPi / 360.0f));
+    const float eff_pitch =
+        std::clamp(g_cam.pitch_offset_rad + (g_cam.test_pitch_deg * (kTwoPi / 360.0f)), -0.35f, 1.00f);
+    const float eff_zoom = g_cam.zoom_scale;
+    if (std::fabs(eff_yaw) < 1e-5f && std::fabs(eff_pitch) < 1e-5f &&
+        std::fabs(eff_zoom - 1.0f) < 1e-4f) {
+        return false;
+    }
+    ++g_cam.lookat_hits;
+
+    // Never double-transform if fn_0c0b4314 fires more than once on the same vblank.
+    if (g_cam.eye_dirty && g_cam.eye_frame == g_cam.vblank_counter &&
+        (g_cam.eye_cam_ptr & 0x1FFFFFFFu) == (cam_ptr & 0x1FFFFFFFu)) {
+        restore_stock_eye(m);
+    }
+
+    const float ex = dreamcomp::read_f32(m, cam_ptr + 0x00u);
+    const float ey = dreamcomp::read_f32(m, cam_ptr + 0x04u);
+    const float ez = dreamcomp::read_f32(m, cam_ptr + 0x08u);
+    const float lx = c.fr[4];
+    const float ly = c.fr[5];
+    const float lz = c.fr[6];
+
+    const float dx = ex - lx;
+    const float dy = ey - ly;
+    const float dz = ez - lz;
+    const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (!(dist > 1.0f && dist < 50000.0f))
+        return false;
+
+    g_cam.eye_dirty = true;
+    g_cam.eye_frame = g_cam.vblank_counter;
+    g_cam.eye_cam_ptr = cam_ptr;
+    g_cam.saved_eye[0] = ex;
+    g_cam.saved_eye[1] = ey;
+    g_cam.saved_eye[2] = ez;
+
+    // 1. Horizontal orbit yaw around look-at target (Y-up).
+    const float cy = std::cos(eff_yaw);
+    const float sy = std::sin(eff_yaw);
+    const float rx = dx * cy - dz * sy;
+    const float rz = dx * sy + dz * cy;
+
+    // 2. Elevation pitch around horizontal right axis + zoom scaling.
+    const float horiz = std::sqrt(rx * rx + rz * rz);
+    const float base_pitch = std::atan2(dy, std::max(horiz, 0.001f));
+    const float new_pitch = std::clamp(base_pitch + eff_pitch, -0.20f, 1.25f);
+    const float new_dist = dist * eff_zoom;
+    const float new_horiz = new_dist * std::cos(new_pitch);
+    const float scale_xz = (horiz > 0.001f) ? (new_horiz / horiz) : 1.0f;
+
+    const float nx = lx + rx * scale_xz;
+    const float ny = ly + new_dist * std::sin(new_pitch);
+    const float nz = lz + rz * scale_xz;
+
+    dreamcomp::write_f32(m, cam_ptr + 0x00u, nx);
+    dreamcomp::write_f32(m, cam_ptr + 0x04u, ny);
+    dreamcomp::write_f32(m, cam_ptr + 0x08u, nz);
+    return false;
+}
+
+DC_HOOK_ENTRY(cam_view_commit) {
+    return false;
+}
+
+DC_HOOK_EXIT(cam_view_commit) {
+    // Keep eye intact until next camera tick / vblank restore in case multiple render passes
+    // call fn_0c0af668 on the same frame.
+}
