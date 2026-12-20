@@ -1,0 +1,46 @@
+# Sword of the Berserk: Guts' Rage (USA), T-36805N V1.000 -- dreamcomp game config.
+# Format: dreamcomp/engine/docs/game-config.md. Measured on the owner's disc; never commit disc data.
+
+[game]
+id = "berserk"
+title = "Sword of the Berserk: Guts' Rage"
+region = "USA"
+product = "T-36805N"
+
+[disc]
+sha1_1st_read = "39624191cecc5ca225ad68c010062284e91e33a1"   # 1,681,080 bytes (USA V1.000)
+
+[binary]
+path = "extracted/fs/1ST_READ.BIN"   # written by dreamcomp/tools/dc.py setup, git-ignored
+load_address = 0x8C010000
+link_address = 0x0C010000
+entry = 0x8C010000
+
+# Katana exception/interrupt vector stubs copied below 0x8C010000 at boot (--suggest-config round 1)
+[[relocations]]  # VBR+0x000 general exception stub (reproduces 0x0C0E1AF8, 52 bytes)
+source = 0x0C0E1AF8
+size = 0x34
+dest = 0x8C000000
+
+[[relocations]]  # VBR+0x100 reset/vector stub (reproduces 0x0C0E1A64, 52 bytes)
+source = 0x0C0E1A64
+size = 0x34
+dest = 0x8C000100
+
+[[relocations]]  # VBR+0x400 TLB/cache stub (reproduces 0x0C0E1A64, 52 bytes)
+source = 0x0C0E1A64
+size = 0x34
+dest = 0x8C000400
+
+[[relocations]]  # RAM 0x8c000600 interrupt entry stub (reproduces 0x0C0E1A9C, 88 bytes)
+source = 0x0C0E1A9C
+size = 0x58
+dest = 0x8C000600
+
+[functions]
+# Indirect call targets reached by the 7620-frame windowed boot to title (--suggest-config round 2)
+extra = [
+  0x0C0C5FE6, 0x0C0C5FF0, 0x0C0C60CE, 0x0C0C60EA,
+  0x0C1132B4,  # hot: ~370k calls through 0x8C1132B4 in a boot to title
+  0x0C1132FE, 0x0C113390, 0x0C11339A, 0x0C1133D6, 0x0C11344E, 0x0C1134E2, 0x0C1134F2,
+]
