@@ -1,0 +1,270 @@
+/* Sword of the Berserk: Guts' Rage PC Recomp — charcoal iron & dark crimson launcher / overlay theme.
+   Linked after dreamcomp.rcss by MenuUi::load() when present in LAUNCHER_DIR.
+   RmlUi RCSS rules: dp units, 0..255 alpha in rgba(), no unsupported CSS3 properties. */
+
+body {
+	color: #e6e4e2;
+	background-color: #09090c;
+}
+body.ingame {
+	background-color: transparent;
+}
+
+/* ---- dark base beneath full-bleed cover art -------------------------------------------------- */
+.b0, .b1, .b2, .b3, .b4, .b5, .b6, .b7 {
+	background-color: transparent;
+}
+
+/* ---- optional full-bleed 16:9 key art (overrides dreamcomp.rcss #art box) -------------------- */
+#art {
+	position: absolute;
+	left: 0;
+	right: auto;
+	top: 0;
+	width: 100%;
+	height: 100%;
+}
+
+/* ---- launcher typography & focus states ----------------------------------------------------- */
+#launcher {
+	top: 12%;
+}
+#l-title {
+	color: #f2efec;
+	letter-spacing: 5dp;
+}
+#l-sub {
+	color: #c81e2f;
+	letter-spacing: 4dp;
+}
+#lmenu {
+	margin-top: 62dp;
+}
+.litem {
+	width: 340dp;
+	margin: 0 auto;
+	border-radius: 6dp;
+	color: #c4bfbc;
+}
+.litem:hover {
+	color: #ffffff;
+}
+.litem:focus {
+	color: #ffffff;
+	background-color: rgba(200, 30, 47, 56);
+}
+#l-disc {
+	color: #9e9896;
+}
+#l-disc.ok {
+	color: #d6c8b4;
+}
+#l-disc.bad {
+	color: #e03c4b;
+}
+#l-change {
+	color: #9e9896;
+}
+#l-change:hover, #l-change:focus {
+	color: #e03c4b;
+}
+#version {
+	color: #9e9896;
+}
+#l-hints {
+	color: #9e9896;
+}
+
+/* ---- settings panel (pre-game & in-game overlay) -------------------------------------------- */
+#panel {
+	background-color: rgba(11, 11, 14, 246);
+	border: 1dp #332024;
+}
+body.ingame #panel {
+	background-color: rgba(11, 11, 14, 232);
+}
+#ptabs {
+	border-bottom: 1dp #2a1b1f;
+}
+#pdesc {
+	border-left: 1dp #2a1b1f;
+}
+#pfoot {
+	border-top: 1dp #2a1b1f;
+}
+.ptab {
+	color: #948e8c;
+}
+.ptab:hover {
+	color: #e6e4e2;
+}
+.ptab.active {
+	color: #ffffff;
+	border-bottom-color: #c81e2f;
+}
+.ptab:focus {
+	color: #ffffff;
+	background-color: rgba(200, 30, 47, 32);
+}
+.pclose:hover, .pclose:focus {
+	background-color: rgba(200, 30, 47, 44);
+	color: #ffffff;
+}
+.pquit {
+	color: #e6828b;
+	border: 2dp #4a1e24;
+}
+.pquit:hover {
+	background-color: rgba(200, 30, 47, 32);
+}
+.pquit:focus {
+	border-color: #e03c4b;
+	background-color: rgba(200, 30, 47, 58);
+	color: #ffffff;
+}
+
+.prow:focus, .prow.focusable:focus {
+	background-color: rgba(200, 30, 47, 28);
+	border-left-color: #c81e2f;
+}
+.prow.pending .plabel,
+.orow.pending .oname,
+#pending,
+#pdesc-note {
+	color: #ea6672;
+}
+.prow.pending .pend,
+.orow.pending .pend {
+	background-color: #c81e2f;
+}
+.prow:focus .chev {
+	color: #e03c4b;
+}
+.pad-player {
+	background-color: #191315;
+	color: #e03c4b;
+}
+.badge {
+	background-color: #1a181c;
+	color: #c4bfbc;
+}
+
+.switch {
+	background-color: #201e23;
+}
+.switch.on {
+	background-color: #c81e2f;
+}
+.switch.on .knob {
+	background-color: #09090c;
+}
+.track {
+	background-color: #201e23;
+}
+.fill {
+	background-color: #c81e2f;
+}
+.inline-button {
+	background-color: #18161a;
+}
+.prow:focus .inline-button {
+	background-color: #c81e2f;
+	color: #f4f1ef;
+}
+.mini:focus {
+	background-color: rgba(200, 30, 47, 32);
+	color: #ea6672;
+}
+
+.button {
+	border-color: #302226;
+}
+.button:focus {
+	border-color: #e03c4b;
+	background-color: rgba(200, 30, 47, 34);
+	color: #ffffff;
+}
+.button.attention {
+	border-color: #c81e2f;
+	color: #ea6672;
+}
+.button.secondary {
+	border-color: rgba(200, 30, 47, 200);
+	background-color: rgba(200, 30, 47, 18);
+	color: #e6828b;
+}
+.button.secondary:hover, .button.secondary:focus {
+	border-color: #e03c4b;
+	background-color: rgba(200, 30, 47, 72);
+	color: #ffffff;
+}
+.button.danger {
+	border-color: #4a1e24;
+	color: #e6828b;
+}
+.button.danger:focus {
+	border-color: #e03c4b;
+	background-color: rgba(200, 30, 47, 50);
+	color: #ffffff;
+}
+
+/* ---- option radio rows & controls ----------------------------------------------------------- */
+.opt.sel {
+	color: #ffffff;
+	border-bottom-color: #c81e2f;
+}
+.opt:focus {
+	color: #ffffff;
+	border-bottom-color: #e03c4b;
+}
+.opt.sel:focus {
+	border-bottom-color: #ea6672;
+}
+.ctitle.rec {
+	color: #e03c4b;
+}
+.cslot:focus {
+	border-color: #e03c4b;
+	background-color: rgba(200, 30, 47, 28);
+	color: #ffffff;
+}
+.cslot.rec {
+	border-color: #c81e2f;
+}
+.brec {
+	background-color: #c81e2f;
+}
+.ctrash {
+	border: 1dp rgba(200, 30, 47, 200);
+	background-color: rgba(200, 30, 47, 18);
+}
+.ctrash:hover, .ctrash:focus {
+	border-color: #e03c4b;
+	background-color: rgba(200, 30, 47, 76);
+	color: #ffffff;
+}
+.ctoggle {
+	border: 2dp #c81e2f;
+}
+.ctoggle .tg.on {
+	background-color: #c81e2f;
+	color: #f4f1ef;
+}
+.ctoggle:hover {
+	background-color: rgba(200, 30, 47, 44);
+}
+.ctoggle:focus {
+	border-color: #ea6672;
+}
+
+/* ---- modals & scrollbars -------------------------------------------------------------------- */
+#modal {
+	background-color: rgba(12, 10, 13, 248);
+	border: 1dp #332024;
+}
+.mtitle {
+	color: #e03c4b;
+}
+scrollbarvertical sliderbar {
+	background-color: #2e2024;
+}

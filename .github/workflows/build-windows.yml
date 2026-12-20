@@ -1,0 +1,79 @@
+name: Windows x64 CI & Clean-Room Audit
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  clean-room-audit:
+    name: Clean-Room Audit & Manifest Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run clean-room asset and docs audit
+        run: |
+          python dreamcomp/tools/audit.py assets --repo .
+          python dreamcomp/tools/audit.py docs --repo .
+
+      - name: Validate recomplauncher.json against upstream schema
+        run: |
+          pip install jsonschema
+          curl -fsSL https://raw.githubusercontent.com/elripalda/RecompLauncher/main/docs/recomplauncher.schema.json -o /tmp/recomplauncher.schema.json
+          python -c "import json, jsonschema; s = json.load(open('/tmp/recomplauncher.schema.json')); d = json.load(open('recomplauncher.json')); jsonschema.validate(d, s); print('recomplauncher.json: schema validation OK')"
+
+  windows-x64:
+    # Clean-room CI policy:
+    # No copyrighted Dreamcast disc images, 1ST_READ.BIN, or generated C++ (gen/)
+    # exist in this repository or in CI runners.
+    # This job verifies the Windows x64 toolchain (VS2022 + clang-cl + Ninja +
+    # SDL3 via dc.py deps) and runs dreamcomp engine/frontend tests.
+    # Players and maintainers compile the final berserk-recomp.exe locally
+    # against their own legally owned USA disc (T-36805N) using dc.py setup/build.
+    name: Windows x64 Toolchain & Engine Verification
+    needs: clean-room-audit
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Visual Studio 2022 & clang-cl environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Set up Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Fetch SDL3 dependencies via dreamcomp
+        run: python dreamcomp/tools/dc.py deps
+
+      - name: Configure dreamcomp engine & frontend tests (clang-cl + Ninja)
+        shell: pwsh
+        run: |
+          if (Test-Path "C:/Program Files/LLVM/bin") { $env:PATH = "C:/Program Files/LLVM/bin;$env:PATH" }
+          cmake -S dreamcomp -B build-ci -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=clang-cl `
+            -DCMAKE_CXX_COMPILER=clang-cl `
+            -DCMAKE_CXX_FLAGS="/EHsc /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH" `
+            -DDREAM_BUILD_TESTS=ON `
+            -DDREAM_RENDERER=OFF `
+            -DWITH_LZMA_ASM=OFF
+
+      - name: Build engine unit tests
+        run: cmake --build build-ci --parallel
+
+      - name: Run engine unit tests
+        run: ctest --test-dir build-ci/engine --output-on-failure -R "unit|translator.version|translator.programs"
