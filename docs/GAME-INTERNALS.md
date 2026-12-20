@@ -108,12 +108,14 @@ There are **zero** `1/640`, `1/480`, `1/320`, `1/240`, `4/3`, or `16/9` float li
 | `cam_pos` (XYZ) | `+0x18060..+0x18068` | **Persistent across frames** (smoothed in `0x8C01E9A0`: XZ deadzone `10.0` `/4`, Y deadzone `25.0` `/8`) |
 | Target Offset / Clamp | `+0x1806C..+0x18074` / `+0x18078..+0x18098` | Target offset added to player pos; dynamic clamp (`+0x78..80`, min `+0x84..8C`, max `+0x90..98`) |
 | Cutscene / Fixed Override | `+0x1809C..+0x180A4` | When non-zero, `0x8C01F464` skips follow/collision and uses `target + override` |
-| `cam_yaw` / `cam_pitch` | `+0x180A8` / `+0x180AC` | `s32` Ninja angles (`0x10000` = 360°); `cam_yaw` read by player movement for camera-relative stick input |
+| `cam_yaw` / `cam_pitch` | `+0x180A8` / `+0x180AC` | `s32` Ninja angles (`0x10000` = 360°); `cam_yaw = atan2(lookat.x - eye.x, lookat.z - eye.z) * 65536 / 6.28318357f` (verified `0` BAMS error in Stage 1 live logs; synced in `nj_cam_lookat` with snapshot/restore) |
 | `target_pos` (XYZ) | `+0x180B0..+0x180B8` | **Persistent across frames**; snapshot + restore required for orbit/pitch/zoom hooks |
 | Primary Update (`#1`) | `0x8C01F464` | Called at `0x8C0347DE` (`*0x8C11E75C != 0`); runs `0x8C01E9A0` + `0x8C01F072` + `0x8C0B4314` |
 | Alternate Update (`#2`) | `0x8C020770` | Called at `0x8C034762` (`*0x8C11E75C == 0`) |
 | Yaw-Smooth Mode | `0x8C01ED20` | Calls `0x8C01E9A0`, lerps `cam_yaw` by `(delta >> 2)` |
 | Post-Update Commit (`#3`) | `0x8C020F68` | Unconditional at `0x8C0347E4` (`app_ctx+0xCD0 == 0`): shake Y + bounds clamp |
+| Run Thresholds (`98.0f → 55.0f`) | `0x8C02E398`, `0x8C02E818`, `0x8C02F898` | All three `.text` `0x42C40000` (`98.0f`) stick-magnitude run thresholds guarded-patched to `0x425C0000` (`55.0f`) |
+| Movement Turn / Skid Hooks | `0x8C04CF8A` (`input_poll@exit`), `0x8C02E64C` (`player_move_tick@entry`) | D-Pad (`0x10/20/40/80`) → `s16 x1/y1` (`±127`/`±90`) when stick centered; anti-skid `45°..135°` turn assist preserves `player+316` (`run_timer`) and respects `Y` lock-on (`player+0x11C`) |
 | View Matrix Rebuild | `0x8C0AF668` | Applies `(-1, -1, 1)` flip and multiplies `*(0x8C1A8EA0)` via `0x8C0B0024` -> `0x8C1A8EC0` |
 
 Note: Verify `*0x8C11E75C` during Stage 1 combat and whether `0x8C020FDE..46` clamp affects wide zoom in Stage 2B.

@@ -101,3 +101,35 @@ The active gameplay camera system is owned by **`cam_mgr = *(u32*)0x8C11E89C`** 
   - `+0x894`: Progress/flags byte array.
   - `+0x970`: Settings u32 array (`0x8C11EC90`).
 - `EXTRA.BIN` is referenced only at `0x8C07695C` (deferred; no extra time spent hunting unlock bitfields in Stage 2A).
+
+## 5. Option 1: Modern 360° Camera-Relative Movement & D-Pad Support (Verified)
+
+Dynamic Stage 1 verification caught a **180° formula inversion** in the initial assumption for `cam_yaw` and an inverted horizontal orbit sign in `consume_aim_for_tick`:
+
+- **Exact `cam_yaw` Convention (`cam_mgr + 0x180A8`):**
+  - Inside `nj_cam_lookat` (`0x8C0B4314`), `r4` (`*(cam_mgr + 0x18)`) is the camera **eye** `(nx, ny, nz)` and `fr4..fr6` is the **look-at target** `(lx, ly, lz)` (tracking player world pos).
+  - Stock `cam_yaw` matches **`atan2(lx - nx, lz - nz) * 65536 / 6.28318357f`** (`lookat - eye`, **NOT** `eye - lookat`) to `0` BAMS on live Stage 1 frames (`vb=3052: -25804`, `vb=3600: -25853`, `vb=3700: -25984`).
+  - `nj_cam_lookat@entry` computes `render_yaw_bams` directly from final `(lx - nx, lz - nz)` and snapshots/restores `cam_mgr + 0x180A8` around `cam_post_clamp` (`0x8C020F68`), replacing the old inverted `stock_yaw + delta_bams` write in `end_cam_tick()`.
+  - Confirmed pixel-by-pixel (`0°` vs `+55°` vs `-35°`): positive `eff_yaw` swings the eye **left** (turns view **right**). Flipped `consume_aim_for_tick` to `yaw_delta += ...` so Mouse Right and Right-Stick Right turn the camera view right.
+- **D-Pad → Analog Injection (`input_poll@exit` at `0x8C04CF8A`):**
+  - Verified Maple bitmasks in `fn_0c04cf8a` (`per->on` at `+0x08`, `s16 x1` at `+0x1C`, `s16 y1` at `+0x1E`): Up=`0x10`, Down=`0x20`, Left=`0x40`, Right=`0x80`.
+  - When `is_gameplay_active(m)` and Port A stick is centered (`|x1| <= 16 && |y1| <= 16`), writes `±127` cardinal or `±90` diagonal (`sqrt(90^2+90^2) ≈ 127.3`) into `per->x1`/`per->y1`, leaving `per->on` untouched so Title and Pause menu D-Pad navigation remains stock.
+- **Responsive Run Threshold (`98.0f` → `55.0f`):**
+  - Full `.text` (`0x8C010000..0x8C082000`) scan found **three** `98.0f` (`0x42C40000`) stick-magnitude run thresholds: **`0x8C02E398`**, **`0x8C02E818`**, and **`0x8C02F898`**.
+  - Guarded RAM patch replaces `0x42C40000` with `0x425C0000` (`55.0f`). Verified `mag=70` enters run state (`15`) immediately.
+- **Fluid 360° Turning / Anti-Skid (`player_move_tick@entry` at `0x8C02E64C`):**
+  - Guarded by `g_cam.enabled && is_gameplay_active(m)`, state in `{1, 15, 51, 65}`, `Y` lock-on/strafe (`player + 0x11C`, default `0x0200`) not held, and stick magnitude `> 20`.
+  - Uses exact game heading formula from `0x8C02E6E0..0x8C02E6FE`: `desired_yaw = ftrc(atan2(x1, y1) * 65536 / 6.28318357f) + cam_yaw + 0x8000`.
+  - When `8192 <= |diff| < 24576` (`45°..135°`), advances `player + 12` (`player->yaw`) to `desired_yaw` while leaving `player + 316` (`run_timer`) untouched so running attacks still fire and `0x8C02E764` never triggers the `45°` skid-stop freeze (`state 16/66`). Hard `>= 135°` reversals retain the authentic brake-skid.
+
+### Verified Stage 1 Numerical Results
+
+| Test Case | Displacement / Alignment | `|cyaw - ryaw|` | Skid / Turn-Assist |
+|---|---|---|---|
+| `0°` Stick Up / Left / Down | `dotF=+1.000` (`0.8°`), `dotR=-1.000` (`0.3°`), `dotF=-1.000` (`0.7°`) | `1` BAMS | `skid=0` |
+| `+60°` Orbit Stick Up / Right | `dotF=+1.000` (`0.6°`), `dotR=+0.999` (`2.4°`) | `0` BAMS | `skid=0` |
+| `0°` `90°` Run-Turn (`40f Left → 40f Down`) | continuous run `rt=19→38`, `pyaw -7665 → +8885` | `1` BAMS | **`skid=0`, `ta=1`** |
+| `+60°` `90°` Run-Turn (`40f Up → 40f Right`) | `dist=778.1`, `dotF=+0.004`, `dotR=+1.000`, `rt=20→38` | `0` BAMS | **`skid=0`, `ta=1`** |
+| `0°` `180°` Hard Reversal (`40f Left → 35f Right`) | natural brake-skid preserved (`state 16`) | `1` BAMS | `skid=14`, `ta=0` |
+| D-Pad Up / Right / Left / Down / Up+Right | `0.5°`, `0.0°`, `0.1°`, `0.0°`, `0.5°` (`±127` / `±90`) | `1` BAMS | `dp=75` |
+| `mag=70` Stick Up | enters run `state 15` (`dist=229.2`, `err=0.8°`) | `1` BAMS | `skid=0` |

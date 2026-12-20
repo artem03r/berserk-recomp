@@ -53,3 +53,5 @@ extra = [
 "0x8C020F68" = "cam_post_clamp"
 "0x8C0B4314" = "nj_cam_lookat@entry"
 "0x8C0AF668" = "cam_view_commit"
+"0x8C04CF8A" = "input_poll@exit"
+"0x8C02E64C" = "player_move_tick@entry"
