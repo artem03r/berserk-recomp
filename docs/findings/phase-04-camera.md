@@ -133,3 +133,10 @@ Dynamic Stage 1 verification caught a **180° formula inversion** in the initial
 | `0°` `180°` Hard Reversal (`40f Left → 35f Right`) | natural brake-skid preserved (`state 16`) | `1` BAMS | `skid=14`, `ta=0` |
 | D-Pad Up / Right / Left / Down / Up+Right | `0.5°`, `0.0°`, `0.1°`, `0.0°`, `0.5°` (`±127` / `±90`) | `1` BAMS | `dp=75` |
 | `mag=70` Stick Up | enters run `state 15` (`dist=229.2`, `err=0.8°`) | `1` BAMS | `skid=0` |
+
+### `v0.1.2` Fix: Cross-Frame Spin Loop & Aim Multi-Consume Guard
+- **Root cause:** Boss/later-stage camera solvers (`0x8C020198`, `0x8C01ED20`, `0x8C020EAC`) and the mid-frame angle recompute helper (`0x8C01FFF0`) were unhooked and ran before `cam_post_clamp` (`0x8C020F68`), reading the rotated `cam_ptr->eye` / `cam_mgr + 0x180A8` left behind from the previous frame and compounding `+eff_yaw` per tick (continuous runaway spin once any non-zero yaw offset existed). Additionally, chained camera hooks (`cam_update_alt` -> `cam_update_primary` -> `cam_post_clamp`) called `consume_aim_for_tick()` multiple times per vblank, multiplying right-stick delta.
+- **Fix (`game/berserk.toml`, `src/berserk.cpp`):**
+  - Hooked `0x8C020198` (`cam_update_stage`), `0x8C01ED20` (`cam_update_smooth`), `0x8C020EAC` (`cam_update_direct`), and `0x8C01FFF0` (`cam_recompute_angles@entry`) to restore stock `eye`/`yaw` before any solver reads them.
+  - Added unconditional `restore_stock_eye(sys.memory)` at the start of every `on_port_vblank()` (keeping `cam_yaw` intact until `active_ttl == 0` or the next camera solver entrypoint so player movement stays camera-relative).
+  - Deduplicated `consume_aim_for_tick()` to at most once per vblank via `g_cam.aim_consumed_vb`.

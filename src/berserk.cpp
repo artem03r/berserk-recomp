@@ -106,9 +106,10 @@ struct CameraState {
     bool last_mouse_to_stick = true;
 
     std::uint32_t vblank_counter = 0u;
+    std::uint32_t aim_consumed_vb = 0u;
     std::uint32_t active_ttl = 0u;
     bool in_gameplay_tick = false;
-    std::uint32_t last_cam_path = 0u;  // 1=primary (0x8C01F464), 2=alt (0x8C020770)
+    std::uint32_t last_cam_path = 0u;  // 1=primary, 2=alt, 3=stage, 4=smooth, 5=direct
     std::uint32_t last_cam_vb = 0u;
     std::uint32_t lookat_hits = 0u;
     std::uint32_t clamp_hits = 0u;
@@ -338,6 +339,9 @@ void apply_widescreen(dream::System& sys, float aspect) {
 }
 
 void consume_aim_for_tick(bool was_active) noexcept {
+    if (g_cam.aim_consumed_vb == g_cam.vblank_counter)
+        return;
+    g_cam.aim_consumed_vb = g_cam.vblank_counter;
     auto& hc = dream::host::host_controls();
     if (!hc.consume_aim)
         return;
@@ -423,6 +427,10 @@ void on_port_start(dream::System& sys, dreamcomp::Settings& settings) {
 
 void on_port_vblank(dream::System& sys, dreamcomp::Settings& settings) {
     ++g_cam.vblank_counter;
+    // Unconditionally restore stock eye at the start of every vblank so no camera helper
+    // can ever read a rotated eye across frame boundaries. Keep cam_yaw intact for player
+    // movement until either active_ttl expires or a camera solver entrypoint restores it.
+    restore_stock_eye(sys.memory);
     if (g_cam.run_thresh_patched < 3u)
         apply_run_threshold_patch(sys.memory);
     g_cam.enabled = settings.get_bool("twin_stick_camera", true);
@@ -619,6 +627,39 @@ DC_HOOK_ENTRY(cam_update_alt) {
 
 DC_HOOK_EXIT(cam_update_alt) {
     end_cam_tick(m);
+}
+
+DC_HOOK_ENTRY(cam_update_stage) {
+    begin_cam_tick(m, 3u);
+    return false;
+}
+
+DC_HOOK_EXIT(cam_update_stage) {
+    end_cam_tick(m);
+}
+
+DC_HOOK_ENTRY(cam_update_smooth) {
+    begin_cam_tick(m, 4u);
+    return false;
+}
+
+DC_HOOK_EXIT(cam_update_smooth) {
+    end_cam_tick(m);
+}
+
+DC_HOOK_ENTRY(cam_update_direct) {
+    begin_cam_tick(m, 5u);
+    return false;
+}
+
+DC_HOOK_EXIT(cam_update_direct) {
+    end_cam_tick(m);
+}
+
+DC_HOOK_ENTRY(cam_recompute_angles) {
+    restore_stock_yaw(m);
+    restore_stock_eye(m);
+    return false;
 }
 
 DC_HOOK_ENTRY(cam_post_clamp) {
