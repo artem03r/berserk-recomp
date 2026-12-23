@@ -121,7 +121,7 @@
     {
       "id": "fps",
       "label": "Frame Rate",
-      "help": "60 FPS runs native guest pacing (locked 30 FPS gameplay / 60 Hz FMVs) without interpolation. Auto/120 enable frame interpolation. Takes effect on next start.",
+      "help": "60 FPS runs native guest pacing (locked 30 FPS gameplay / 60 Hz FMVs) without interpolation. Auto/120 blend extra frames for smoother motion, which can show slight edge or limb tearing during fast movement; pick 60 FPS if you see it. Takes effect on next start.",
       "group": "Performance",
       "choices": [
         { "label": "60 FPS", "set": { "fps": "60" } },
@@ -229,13 +229,13 @@
     {
       "id": "camera_zoom",
       "label": "Camera Zoom",
-      "help": "Third-person camera distance preset (Close 0.80x, Default 1.00x, Far 1.25x, Wide 1.50x). Press V or R3 in game to cycle live.",
+      "help": "Third-person camera distance preset (Close 0.72x, Default 1.00x, Far 1.32x, Wide 1.65x). Press V or R3 in game to cycle live.",
       "group": "General",
       "choices": [
-        { "label": "Close (0.80x)", "set": { "camera_zoom": "close" } },
+        { "label": "Close (0.72x)", "set": { "camera_zoom": "close" } },
         { "label": "Default (1.00x)", "set": { "camera_zoom": "default" } },
-        { "label": "Far (1.25x)", "set": { "camera_zoom": "far" } },
-        { "label": "Wide (1.50x)", "set": { "camera_zoom": "wide" } }
+        { "label": "Far (1.32x)", "set": { "camera_zoom": "far" } },
+        { "label": "Wide (1.65x)", "set": { "camera_zoom": "wide" } }
       ],
       "defaults": { "camera_zoom": "default" }
     }

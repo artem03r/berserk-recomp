@@ -82,6 +82,12 @@ constexpr std::uint32_t kRunThreshAddrs[3] = {0x8C02E398u, 0x8C02E818u, 0x8C02F8
 constexpr std::uint32_t kBits98f = 0x42C40000u;
 constexpr std::uint32_t kBits55f = 0x425C0000u;
 
+// Stage background tile manager PVS flag (fn_0c0105c0 / fn_0c010ab4):
+// *(u32*)(bg_mgr + 28) gates the pre-baked /BGVIEW/BG_xx.BIN occlusion bitmask (1 = cull).
+// With free camera orbit or Hor+ widescreen, pre-baked cells hide visible walls/corridors;
+// setting this flag to 0 falls back to fn_0c014bf8's real 3D frustum sphere cull.
+constexpr std::uint32_t kBgMgrPvsFlagOff = 28u;
+
 // Exact float constants from 1ST_READ.BIN (0x8C01F850/54, 0x8C02E5F4/F8, 0x8C02E730/34)
 constexpr float kTwoPi = 6.28318530717958647692f;
 constexpr float kGameTwoPi = 6.283183574676514f;
@@ -147,6 +153,9 @@ struct CameraState {
     std::uint32_t turn_assist_hits = 0u;
     std::uint32_t dpad_inject_hits = 0u;
     std::uint32_t run_thresh_patched = 0u;
+    std::uint32_t pvs_mgr = 0u;
+    std::uint32_t saved_pvs_flag = 0u;
+    std::uint32_t pvs_bypass_hits = 0u;
     struct TestInputSeg {
         std::uint32_t vb_start;
         std::uint32_t vb_end;
@@ -519,13 +528,13 @@ void on_port_vblank(dream::System& sys, dreamcomp::Settings& settings) {
         const float cull = dreamcomp::read_f32(m, kFrustumHalfWAddr);
         std::fprintf(stderr,
                      "[berserk-dbg] vb=%u en=%u gp=%u mode=%d gate=%u/%u p=%u sp=%u lk=%u/%u "
-                     "ov=%.1f,%.1f,%.1f e75c=%u path=%u@%u act=%u ch=%u lh=%u "
+                     "ov=%.1f,%.1f,%.1f e75c=%u path=%u@%u act=%u ch=%u lh=%u pvs=%u "
                      "ax=%.4f cull=%.2f\n",
                      g_cam.vblank_counter, g_cam.enabled ? 1u : 0u,
                      is_gameplay_active(m) ? 1u : 0u, mode, gate, sub, pause, spause, lk1, lk2,
                      ox, oy, oz, path_flag, g_cam.last_cam_path, g_cam.last_cam_vb,
-                     g_cam.active_ttl > 0u ? 1u : 0u, g_cam.clamp_hits, g_cam.lookat_hits, ax,
-                     cull);
+                     g_cam.active_ttl > 0u ? 1u : 0u, g_cam.clamp_hits, g_cam.lookat_hits,
+                     g_cam.pvs_bypass_hits, ax, cull);
     }
 }
 
@@ -606,6 +615,28 @@ const dreamcomp::PortInfo kInfo = [] {
 dreamcomp::RegisterPort g_register(kInfo);
 
 }  // namespace
+
+DC_HOOK_ENTRY(bg_render) {
+    // fn_0c010ab4(bg_mgr [r4]): stage static background tile renderer.
+    // Bypass pre-baked /BGVIEW/BG_xx.BIN PVS bitmask when free camera orbit or Hor+ widescreen
+    // is active; restore the stock flag cleanly if the player returns to Classic + 4:3.
+    const std::uint32_t bg_mgr = c.r[4];
+    if (!is_valid_ram_ptr(bg_mgr))
+        return false;
+    if (g_cam.enabled || g_target_aspect > kAspect4x3 + 0.001f) {
+        const std::uint32_t cur = m.read32(bg_mgr + kBgMgrPvsFlagOff);
+        if (cur != 0u) {
+            g_cam.pvs_mgr = bg_mgr;
+            g_cam.saved_pvs_flag = cur;
+            m.write32(bg_mgr + kBgMgrPvsFlagOff, 0u);
+        }
+        ++g_cam.pvs_bypass_hits;
+    } else if (g_cam.pvs_mgr == bg_mgr && g_cam.saved_pvs_flag != 0u) {
+        m.write32(bg_mgr + kBgMgrPvsFlagOff, g_cam.saved_pvs_flag);
+        g_cam.saved_pvs_flag = 0u;
+    }
+    return false;
+}
 
 DC_HOOK_EXIT(nj_set_aspect) {
     apply_ax_and_cull(m, g_target_aspect);

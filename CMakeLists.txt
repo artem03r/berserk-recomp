@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(berserk_recomp VERSION 0.1.2 LANGUAGES C CXX)
+project(berserk_recomp VERSION 0.1.3 LANGUAGES C CXX)
 
 # Sword of the Berserk: Guts' Rage (Dreamcast) as a native PC port, built with dreamcomp.
 # dreamcomp is the `dreamcomp/` submodule; a local checkout elsewhere can be used instead with

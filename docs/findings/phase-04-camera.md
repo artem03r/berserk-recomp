@@ -140,3 +140,9 @@ Dynamic Stage 1 verification caught a **180° formula inversion** in the initial
   - Hooked `0x8C020198` (`cam_update_stage`), `0x8C01ED20` (`cam_update_smooth`), `0x8C020EAC` (`cam_update_direct`), and `0x8C01FFF0` (`cam_recompute_angles@entry`) to restore stock `eye`/`yaw` before any solver reads them.
   - Added unconditional `restore_stock_eye(sys.memory)` at the start of every `on_port_vblank()` (keeping `cam_yaw` intact until `active_ttl == 0` or the next camera solver entrypoint so player movement stays camera-relative).
   - Deduplicated `consume_aim_for_tick()` to at most once per vblank via `g_cam.aim_consumed_vb`.
+
+### `v0.1.3` Fix: `/BGVIEW/` PVS Wall-Culling Bypass & Late-Game Call Targets
+- **Root cause:** In tight multi-room interiors (e.g., jail corridors), Guts, enemies, iron gates, and torches rendered while static room walls vanished to grey void across all zoom levels. Disassembly of `fn_0c010ab4` (`0x8C010AB4`) confirmed the game's `/BGVIEW/BG_xx.BIN` (`0xA200` B = `24×24×72` B) PVS bitmask (`bg_mgr + 24`, enabled by `*(u32*)(bg_mgr + 28) = 1` in `fn_0c0105c0`) hides static tiles pre-baked for the unrotated 4:3 camera grid.
+- **Fix (`game/berserk.toml`, `src/berserk.cpp`):**
+  - Hooked `0x8C010AB4` (`bg_render@entry`) to clear `bg_mgr + 28` while free camera orbit or Hor+ widescreen is active (falling back cleanly to `fn_0c014bf8`'s real 3D frustum sphere cull over the `r=5` tile grid at `bg_mgr + 20`), restoring the stock flag if the user switches back to Classic + 4:3.
+  - Added 5 late-game indirect call targets (`0x0C05648A`, `0x0C056576`, `0x0C0565A4`, `0x0C0565BA`, `0x0C056884`) to `[functions] extra` in `game/berserk.toml` from a 67-minute player log.
