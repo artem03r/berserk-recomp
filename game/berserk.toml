@@ -45,6 +45,9 @@ extra = [
   0x0C1132FE, 0x0C113390, 0x0C11339A, 0x0C1133D6, 0x0C11344E, 0x0C1134E2, 0x0C1134F2,
   # Indirect call targets that fell back to the interpreter in a 67-minute player session (v0.1.3)
   0x0C05648A, 0x0C056576, 0x0C0565A4, 0x0C0565BA, 0x0C056884,
+  # Render-dispatch functions discovered by static function-table sweep (v0.1.4)
+  0x0C0E8CE8, 0x0C0E956C,
+  0x0C0EF904, 0x0C0EFF80, 0x0C0F0280, 0x0C0F0560, 0x0C0F0800, 0x0C0F1080, 0x0C0F1300,
 ]
 
 # Phase 04 widescreen, modern camera, and view-matrix hooks (docs/findings/phase-04-camera.md)
