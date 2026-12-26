@@ -1,45 +1,99 @@
-# Sword of the Berserk: Guts' Rage: Recompiled
+# Sword of the Berserk: Guts' Rage Recompiled
 
-A clean-room static recompilation of **Sword of the Berserk: Guts' Rage** (Yuke's / ASCII / Eidos, USA `T-36805N` V1.000) for Windows x64, built on [dreamcomp](dreamcomp/README.md).
+[![Get it on RecompLauncher](docs/screenshots/recomplauncher-badge.svg)](https://recomplauncher.com/)
+
+A native Windows x64 PC port of Yuke's Dreamcast action classic: play as Guts with true Hor+ widescreen, high-resolution Vulkan rendering, modern twin-stick and mouse camera controls, live camera zoom, responsive 360° movement with anti-skid turning, full audio/FMV playback, and persistent VMU saves.
+
+| | |
+| --- | --- |
+| ![Combat with blood effects](docs/screenshots/combat-blood.jpg) | ![Close-quarters Dragonslayer combat](docs/screenshots/close-combat.jpg) |
+| ![Third-person orbit camera while sprinting](docs/screenshots/orbit-sprint.jpg) | ![Combat turning in widescreen](docs/screenshots/combat-turn.jpg) |
 
 > [!IMPORTANT]
-> **No copyrighted game data is included in this repository.**
-> You must supply your own legally owned **Sword of the Berserk: Guts' Rage (USA)** disc image (`.cue`, `.gdi`, or `.chd`) to configure, build, and play.
+> **No copyrighted game data is included in this repository or its releases.**
+> Bring your own legally owned copy of **Sword of the Berserk: Guts' Rage** (USA, `T-36805N` V1.000) as a `.cue` + `.bin`, `.gdi`, or `.chd` disc image to play or build from source.
 
----
+## Key features
 
-## Features & Architecture
+- **True Hor+ widescreen (`16:9`+)** — Expands the 3D view and horizontal frustum culling while keeping the HUD cleanly proportioned and centered inside the 4:3 safe area.
+- **High-resolution Vulkan rendering** — Scale internal resolution from `1x` (480p) up to `8x` (3840p) with hardware-accelerated PowerVR2 rendering.
+- **Crisp native pacing default** — Defaults to `60 FPS` (original Dreamcast cadence: locked 30 FPS gameplay and 60 Hz FMVs with no frame blending), plus optional **Auto** and **120 FPS** interpolation modes.
+- **Modern twin-stick & mouse camera** — Orbit with Right Stick or Mouse during active 3D gameplay (automatically yields during menus, pause, and cutscenes). Switch back to **Classic** Dreamcast camera behavior at any time.
+- **Horizontal-locked camera & optional vertical look** — Vertical camera look starts **Off** by default to prevent accidental drift; enable **Vertical Camera** to unlock bounded pitch look and **Invert Y-axis**.
+- **Live camera zoom** — Switch between **Close** (`0.72x`), **Default** (`1.00x`), **Far** (`1.32x`), and **Wide** (`1.65x`) in settings or cycle mid-fight with `V` / `R3`. *(Note: aggressive wide zoom or yaw angles can clip tight canyon walls in narrow Stage 1 corridors.)*
+- **Modernized 360° movement** — Adds D-Pad-to-analog parity, more responsive run thresholds, and anti-skid turning for fluid directional changes while preserving lock-on/strafe and intentional sharp-brake skids.
+- **Authentic audio, FMVs & VMU saves** — Full sound effects, voice, music, FMV streaming (with optional softened loudness clipping), and automatic VMU save-file creation and persistence.
+- **Built-in launcher & in-game overlay** — Configure graphics, sound, controls, and camera options from the custom launcher or live inside the game (`F1` / `Esc` / `Select`).
 
-- **Monolithic Static SH-4 Recompilation:** Full disc audit across all `14` directories / `942` files confirmed **zero external SH-4 code overlays**. `1ST_READ.BIN` (`1,681,080` bytes, plain/unscrambled) is translated directly to native x86-64 C++ via `dreamcomp` and `clang-cl` + Ninja (`0` untranslated call targets across combat, pause, cutscene, and continue progression).
-- **Vulkan 1.3 Renderer & True 16:9 Hor+ Widescreen:** Hardware-accelerated PowerVR2 (PVR) rendering with 1x–8x internal resolution scaling, **native 30 FPS gameplay / 60 Hz FMV** pacing (`fps = "60"` default runs native Dreamcast timing without blending; optional `Auto` / `120` interpolation verified at 72 Hz: `90.9%` verts paired, `0` camera cuts, `0.07 ms/blend`), guarded `njSetAspect` Hor+ widescreen (`_nj_screen_.ax = 0.75` at 16:9, restores `1.0` at 4:3), horizontal frustum-cull expansion (`0x8C014D1C = 426.66` at 16:9, restores `320.0` at 4:3), and centered 4:3 HUD anchoring (`allow_edges = false`, `polygon_min_z = 0.5f`).
-- **Audio & VMU Saves:** ARM7 Manatee (`SDRV`) AICA playback and CRI `ADX` / `SFD` streaming (verified 51.5 s 44.1 kHz stereo WAV: `69.0%` non-zero samples, `53` key-ons, `rms = 4854`, `peak = 32768`; soft-clip available) with verified VMU formatting, save creation, and persistence across restart (`131,072` B `vmu_a1.bin`, SHA-1 identical).
-- **RmlUi Launcher & In-Game Overlay:** Charcoal iron and dark crimson launcher (`--launcher`) and live in-game Options Menu (`F1` / `Escape` / gamepad `Select`), plus HUD anchor editor (`F2` outlines / `F3` list).
-- **Modern Camera & 360° Controls:** Optional Twin-Stick / Mouse orbit camera (`twin_stick_camera = 1` default; `Mouse Right` / `R-Stick Right` turns view right) with bounded vertical pitch toggle (`vertical_camera = false` default), live Invert Y, and Camera Zoom presets (`close` `0.72x` / `default` `1.00x` / `far` `1.32x` / `wide` `1.65x`, cycle live with `V` / `R3`), hooked cleanly through `cam_post_clamp` (`0x8C020F68`) + `nj_cam_lookat` (`0x8C0B4314`) with exact `atan2(lookat - eye)` `cam_yaw` sync (`0` BAMS orbit drift at `+60°`), snapshot+restore, and automatic cutscene override guard. Full modern 360° movement adds D-Pad → analog parity (`input_poll@exit` `0x8C04CF8A`, `±127` / `±90`, Title/Pause D-Pad preserved), responsive `98.0f → 55.0f` run thresholds (`0x8C02E398`, `0x8C02E818`, `0x8C02F898`), and fluid anti-skid `45°..135°` turning (`player_move_tick@entry` `0x8C02E64C`, `0` skid-stops on `90°` run-turns while preserving `run_timer`, `Y` lock-on/strafe, and `>= 135°` brake-skids). Note: aggressive wide zoom or yaw angles can clip tight canyon walls in narrow Stage 1 geometry.
+## Quick start
 
----
+### Option 1: RecompLauncher (Recommended)
 
-## Requirements (Windows x64)
+Install and manage updates automatically through [RecompLauncher](https://recomplauncher.com/). The repository includes a verified [recomplauncher.json](recomplauncher.json) manifest — point it at your USA `T-36805N` disc image and press Play.
 
-- **OS:** Windows 10 or Windows 11 (x64)
-- **GPU:** Vulkan 1.3-capable graphics driver
-- **Build Tools (for building from source):**
-  - Visual Studio 2022 (Desktop development with C++ + Clang/LLVM `clang-cl` component)
-  - Ninja (`winget install Ninja-build.Ninja`)
-  - Khronos Vulkan SDK (`winget install KhronosGroup.VulkanSDK`)
-  - Python 3.12+
-  - Your own **Sword of the Berserk: Guts' Rage (USA, `T-36805N`)** disc image (`.cue` + `.bin`, `.gdi`, or `.chd`)
+### Option 2: Standalone release
 
----
+1. Download the latest Windows x64 ZIP from [GitHub Releases](https://github.com/artem03r/berserk-recomp/releases/latest).
+2. Extract the ZIP to a folder of your choice.
+3. Run `berserk-recomp.exe` to open the built-in launcher.
+4. Select your **Sword of the Berserk: Guts' Rage (USA, `T-36805N`)** `.cue`, `.gdi`, or `.chd` disc image and launch.
 
-## Quick Start (Building from Source)
+Standalone settings and VMU saves are stored in:
 
-Run all commands from the repository root in a PowerShell terminal:
+```text
+%APPDATA%/dreamcomp/berserk/settings.ini
+```
+
+When launched through RecompLauncher, settings and saves stay inside the launcher-managed `{data}` folder.
+
+## Controls & hotkeys
+
+| Input | Action |
+| --- | --- |
+| `F1` / `Esc` / Gamepad `Select` | Open the in-game Options Menu (`General`, `Controls`, `Graphics`, `Sound`) |
+| `V` / Gamepad `R3` | Cycle **Camera zoom** live (`Default` -> `Far` -> `Wide` -> `Close`) |
+| `Alt+M` | Toggle mouse capture in game when **Mouse aim** is enabled |
+| `Alt+Enter` | Toggle borderless fullscreen |
+| `F2` / `F3` | Open the in-game HUD anchor editor (`F2` outlines, `F3` list) |
+
+In **Controls -> Edit Profile**, you can bind custom keyboard, mouse, or controller inputs, or pick the built-in **`WASD + Mouse`** preset:
+
+- **Move:** `WASD` (or Left Analog Stick / D-Pad)
+- **Camera orbit:** Mouse (or Right Stick)
+- **Attack / Action (`X`):** Left Mouse Button
+- **Confirm / Action (`A`):** Right Mouse Button
+- **Action (`B`):** `Space`
+- **Guard / Lock-on (`Y`):** `Left Shift`
+- **Triggers (`L` / `R`):** `Q` / `E`
+- **Start / Pause:** `Enter`
+
+Exact combat action bindings can also be remapped inside the game's `OPTION` menu. To use original Dreamcast camera behavior instead of twin-stick/mouse orbit, switch **Twin-Stick / Mouse Camera** to **Classic** in RecompLauncher or set `twin_stick_camera = 0` in `settings.ini`.
+
+## Project status
+
+The game is playable on Windows x64 (Vulkan 1.3) with full static translation of the monolithic game executable, widescreen rendering, modernized camera and movement, audio/FMV playback, and verified VMU save persistence.
+
+- See [docs/findings/soak-audit.md](docs/findings/soak-audit.md) for the automated soak audit, [docs/PLAN.md](docs/PLAN.md) for milestones, [docs/GAME-INTERNALS.md](docs/GAME-INTERNALS.md) for disc/memory layout notes, [docs/findings/phase-00.md](docs/findings/phase-00.md) for the initial binary survey, and [docs/findings/phase-04-camera.md](docs/findings/phase-04-camera.md) for camera reverse-engineering notes.
+
+When reporting an issue, please include your release version, GPU and driver version, internal resolution scale, aspect ratio, and the stage or cutscene where the problem occurred.
+
+## Build from source
+
+Requirements on **Windows 10 / 11 (x64)**:
+- Vulkan 1.3-capable GPU and driver
+- Visual Studio 2022 (Desktop development with C++ + Clang/LLVM `clang-cl` component)
+- Ninja (`winget install Ninja-build.Ninja`)
+- Khronos Vulkan SDK (`winget install KhronosGroup.VulkanSDK`)
+- Python 3.12+
+- Your own **Sword of the Berserk: Guts' Rage (USA, `T-36805N`)** disc image
+
+Run from the repository root in PowerShell:
 
 ```powershell
 # 1. Fetch SDL3 dependencies into dreamcomp/.deps/
 python dreamcomp/tools/dc.py deps
 
-# 2. Verify your USA disc image (T-36805N) and extract 1ST_READ.BIN locally (git-ignored)
+# 2. Verify your USA disc image (T-36805N) and extract local binaries (git-ignored)
 python dreamcomp/tools/dc.py setup . --disc "C:/path/to/Sword of the Berserk - Guts' Rage (USA).cue"
 
 # 3. Configure and build berserk-recomp.exe (clang-cl + Ninja)
@@ -49,57 +103,22 @@ python dreamcomp/tools/dc.py build .
 python dreamcomp/tools/dc.py run . --window
 ```
 
-You can also double-click `build/game/berserk-recomp.exe` directly to open the built-in RmlUi launcher, or launch it via **RecompLauncher** using `recomplauncher.json`.
+This repository enforces strict clean-room hygiene via `.gitignore`, a local pre-commit hook (`dreamcomp/tools/audit.py`), and GitHub Actions CI (`.github/workflows/build-windows.yml`) so no disc images, extracted binaries, VMU dumps, or large binary assets are ever committed.
 
----
+## Credits and license
 
-## Configuration & Settings
+Built on [dreamcomp](https://github.com/artem03r/dreamcomp) and the Dreamcast static recompilation ecosystem. Thanks to upstream contributors and testers for bug reports and gameplay feedback.
 
-When launched standalone, settings and VMU saves are stored at:
+AI-assisted coding tools were used during development. The project uses automated soak sweeps, audio analysis, unit tests, and gameplay captures to verify behavior.
 
-```text
-%APPDATA%/dreamcomp/berserk/settings.ini
-```
+Source code is licensed under the **GNU General Public License v2.0** — see [LICENSE](LICENSE). Third-party components retain their own licenses. This is an unofficial fan project and is unaffiliated with Yuke's, ASCII, Eidos, Hakusensha, or Kentaro Miura's estate.
 
-When launched through **RecompLauncher**, settings and VMU saves are stored in the launcher-managed `{data}` directory (`--settings {data}/settings.ini`).
+## My other Dreamcast PC Recompilation projects
 
-### Controls & Hotkeys
-
-| Input | Action |
-|---|---|
-| `F1` / `Esc` / Gamepad `Select` | Toggle the in-game Options Menu (`General`, `Controls`, `Graphics`, `Sound`) |
-| `F2` / `F3` | Open the in-game HUD anchor editor (`F2` visual outlines, `F3` per-piece list) |
-| `V` / Gamepad `R3` | Cycle **Camera zoom** preset live in game (`Default` -> `Far` -> `Wide` -> `Close`) |
-| `Alt+M` | Toggle relative mouse capture in game when **Mouse aim** is enabled |
-| `Alt+Enter` | Toggle borderless fullscreen |
-
-In **Controls -> Edit Profile**, you can bind individual keyboard keys, mouse buttons, or controller inputs, enable **Mouse aim**, or select the conflict-free **`WASD + Mouse`** preset (`X=LMB`, `A=RMB`, `B=Space`, `Y=LShift`, `L=Q`, `R=E`, `Start=Return`). Default Dreamcast remappable button slots live at `0x8C11E9D8..0x8C11E9EC` (`X=0x0400`, `A=0x0004`, `Y=0x0200` guard/toggle stance, `B=0x0002`, `L=0x20000`, `R=0x10000`); exact combat action labels can be confirmed interactively and remapped via the in-game `OPTION` menu or `F1`.
-
-- **Twin-Stick / Mouse Camera (`twin_stick_camera = 1`, default):** Right Stick or Mouse (`Alt+M` capture) orbits the camera around Guts during active 3D gameplay and automatically yields during menus, pause, and cutscenes. **Vertical camera (`vertical_camera = false`, default):** Off locks look to horizontal orbit; enable it to allow bounded pitch look and reveal **Invert Y-axis**.
-- **Classic Camera Mode:** Set `twin_stick_camera = 0` in `settings.ini` (or select **Classic** in RecompLauncher) to keep original Dreamcast camera behavior.
-- **Camera Zoom (`camera_zoom = default`):** Select **Close** (`0.72x`), **Default** (`1.00x`), **Far** (`1.32x`), or **Wide** (`1.65x`), or press **`V`** / **`R3`** in game to cycle live. Wide zoom and large yaw angles can clip narrow Stage 1 canyon walls.
-- **Frame Rate Default:** Defaults to **60 FPS** (native Dreamcast cadence: locked 30 FPS gameplay / 60 Hz FMVs, no frame interpolation). Switch to **Auto** or **120** under **General -> Frame rate** to opt into frame interpolation (verified at 72 Hz: `90.9%` verts paired, `0` cuts, `0.07 ms/blend`; takes effect on next start).
-
----
-
-## Clean-Room Policy & Verification
-
-This repository enforces strict clean-room hygiene:
-- `.gitignore` blocks all disc images (`*.cue`, `*.gdi`, `*.chd`, `*.iso`, `*.bin`), extracted binaries (`game/extracted/`), local builds (`build/`), and VMU dumps (`*.vmu`, `*.vms`, `*.vmi`).
-- A Git `pre-commit` hook runs `dreamcomp/tools/audit.py` to reject any staged copyrighted assets or disc signatures.
-- GitHub Actions CI (`.github/workflows/build-windows.yml`) runs clean-room asset/doc audits, `recomplauncher.json` schema validation, and `dreamcomp` engine unit tests without any copyrighted game files.
-
----
-
-## Documentation
-
-- [docs/PLAN.md](docs/PLAN.md) — Porting phases, constraints, and verified checkpoints
-- [docs/GAME-INTERNALS.md](docs/GAME-INTERNALS.md) — Measured disc identity, memory map, camera, input, and widescreen addresses
-- [docs/findings/phase-00.md](docs/findings/phase-00.md) — Phase 00 disc overlay audit, SDK banners, and initial RE
-- [docs/findings/phase-04-camera.md](docs/findings/phase-04-camera.md) — Phase 04 deep camera engine, button table, and frustum-cull RE
-
----
-
-## License
-
-Licensed under the **GNU General Public License v2.0** — see [LICENSE](LICENSE).
+- **Spawn: In the Demon's Hand Recompiled** — https://github.com/artem03r/spawn-demon-recomp
+- **Jet Grind Radio Recompiled** — https://github.com/artem03r/jgr-recomp
+- **Sword of the Berserk: Guts' Rage Recompiled** — https://github.com/artem03r/berserk-recomp
+- **Seaman Recompiled** — https://github.com/artem03r/seaman-recomp
+- **Alien Front Online Recompiled** — https://github.com/artem03r/alien-front-recomp
+- **Frame Gride Recompiled** — https://github.com/artem03r/frame-gride-recomp
+- **dreamcomp (shared Dreamcast recompilation framework)** — https://github.com/artem03r/dreamcomp
