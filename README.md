@@ -2,12 +2,13 @@
 
 [![Get it on RecompLauncher](docs/screenshots/recomplauncher-badge.svg)](https://recomplauncher.com/)
 
-A native Windows x64 PC port of Yuke's Dreamcast action classic: play as Guts with true Hor+ widescreen, high-resolution Vulkan rendering, modern twin-stick and mouse camera controls, live camera zoom, responsive 360° movement with anti-skid turning, full audio/FMV playback, and persistent VMU saves.
+A native Windows x64 PC port of Yuke's Dreamcast action classic: play as Guts with true Hor+ widescreen, high-resolution Vulkan rendering with opt-in SMAA/SSAO/HD UI upscaling, optional casual RetroAchievements, modern twin-stick and mouse camera controls, live camera zoom, responsive 360° movement with anti-skid turning, full audio/FMV playback, and persistent VMU saves.
 
 | | |
 | --- | --- |
 | ![Combat with blood effects](docs/screenshots/combat-blood.jpg) | ![Close-quarters Dragonslayer combat](docs/screenshots/close-combat.jpg) |
 | ![Third-person orbit camera while sprinting](docs/screenshots/orbit-sprint.jpg) | ![Combat turning in widescreen](docs/screenshots/combat-turn.jpg) |
+| ![Graphics tab with opt-in SMAA, SSAO, and HD UI upscaling](docs/screenshots/graphics-enhancements.jpg) | ![Achievements tab with casual RetroAchievements sign-in](docs/screenshots/retroachievements.jpg) |
 
 > [!IMPORTANT]
 > **No copyrighted game data is included in this repository or its releases.**
@@ -17,7 +18,9 @@ A native Windows x64 PC port of Yuke's Dreamcast action classic: play as Guts wi
 
 - **True Hor+ widescreen (`16:9`+)** — Expands the 3D view and horizontal frustum culling while keeping the HUD cleanly proportioned and centered inside the 4:3 safe area.
 - **High-resolution Vulkan rendering** — Scale internal resolution from `1x` (480p) up to `8x` (3840p) with hardware-accelerated PowerVR2 rendering.
-- **Crisp native pacing default** — Defaults to `60 FPS` (original Dreamcast cadence: locked 30 FPS gameplay and 60 Hz FMVs with no frame blending), plus optional **Auto** and **120 FPS** interpolation modes.
+- **Opt-in Graphics enhancements (default Off)** — Enable **SMAA 1x** anti-aliasing, depth-based **SSAO**, and clean-room **HD UI texture upscaling** live from the compact **Graphics** tab without changing stock rendering by default.
+- **Crisp native pacing** — Runs at the original Dreamcast cadence (locked 30 FPS gameplay and 60 Hz FMVs with no forced frame blending), plus selectable **Match display** or **Exact 59.94 Hz** frame timing.
+- **RetroAchievements (Casual / Softcore mode, opt-in)** — Connects directly to [RetroAchievements GameID 17366](https://retroachievements.org/game/17366) (`T-36805N` V1.000) via `elripalda/RecompAchievements` and `rcheevos`. Off by default (zero network traffic and zero frame overhead when disabled), token-only sign-in (never saves plaintext passwords to `settings.ini`), and non-blocking corner unlock toasts.
 - **Modern twin-stick & mouse camera** — Orbit with Right Stick or Mouse during active 3D gameplay (automatically yields during menus, pause, and cutscenes). Switch back to **Classic** Dreamcast camera behavior at any time.
 - **Horizontal-locked camera & optional vertical look** — Vertical camera look starts **Off** by default to prevent accidental drift; enable **Vertical Camera** to unlock bounded pitch look and **Invert Y-axis**.
 - **Live camera zoom** — Switch between **Close** (`0.72x`), **Default** (`1.00x`), **Far** (`1.32x`), and **Wide** (`1.65x`) in settings or cycle mid-fight with `V` / `R3`. *(Note: aggressive wide zoom or yaw angles can clip tight canyon walls in narrow Stage 1 corridors.)*
@@ -29,7 +32,7 @@ A native Windows x64 PC port of Yuke's Dreamcast action classic: play as Guts wi
 
 ### Option 1: RecompLauncher (Recommended)
 
-Install and manage updates automatically through [RecompLauncher](https://recomplauncher.com/). The repository includes a verified [recomplauncher.json](recomplauncher.json) manifest — point it at your USA `T-36805N` disc image and press Play.
+Install and manage updates automatically through [RecompLauncher](https://recomplauncher.com/). The repository includes a verified [recomplauncher.json](recomplauncher.json) manifest configured to launch straight into the game (`"opens": "game"`) with `"retroachievements": true` — point it at your USA `T-36805N` disc image and press Play.
 
 ### Option 2: Standalone release
 
@@ -50,7 +53,7 @@ When launched through RecompLauncher, settings and saves stay inside the launche
 
 | Input | Action |
 | --- | --- |
-| `F1` / `Esc` / Gamepad `Select` | Open the in-game Options Menu (`General`, `Controls`, `Graphics`, `Sound`) |
+| `F1` / `Esc` / Gamepad `Select` | Open the in-game Options Menu (`General`, `Controls`, `Graphics`, `Sound`, `Achievements`) |
 | `V` / Gamepad `R3` | Cycle **Camera zoom** live (`Default` -> `Far` -> `Wide` -> `Close`) |
 | `Alt+M` | Toggle mouse capture in game when **Mouse aim** is enabled |
 | `Alt+Enter` | Toggle borderless fullscreen |
@@ -107,7 +110,7 @@ This repository enforces strict clean-room hygiene via `.gitignore`, a local pre
 
 ## Credits and license
 
-Built on [dreamcomp](https://github.com/artem03r/dreamcomp) and the Dreamcast static recompilation ecosystem. Thanks to upstream contributors and testers for bug reports and gameplay feedback.
+Built on [dreamcomp](https://github.com/artem03r/dreamcomp) and the Dreamcast static recompilation ecosystem. Thanks to upstream contributors and testers for bug reports and gameplay feedback. RetroAchievements support powered by RetroAchievements (`retroachievements.org`) via `elripalda/RecompAchievements` and `rcheevos`.
 
 AI-assisted coding tools were used during development. The project uses automated soak sweeps, audio analysis, unit tests, and gameplay captures to verify behavior.
 
