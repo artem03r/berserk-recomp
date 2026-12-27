@@ -3,6 +3,7 @@
   "format": 1,
   "name": "Sword of the Berserk: Guts' Rage: Recompiled",
   "repo": "artem03r/berserk-recomp",
+  "retroachievements": true,
   "inputs": [
     {
       "id": "game",
